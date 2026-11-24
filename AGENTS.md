@@ -29,7 +29,7 @@ Check the niri config with `niri validate -c home/niri/config.kdl`. Where niri i
 
 ## Conventions
 
-- Never write a secret value into a Nix file. Anything in the config is copied into `/nix/store`, which every user on the machine can read. Declare the secret with sops-nix and refer to its path; the human enters the value. The first secret needs setup: a `.sops.yaml` listing the age public keys allowed to decrypt, then `sops secrets/secrets.yaml` to create the file, `git add` it, and `sops.defaultSopsFile = ../secrets/secrets.yaml;` in `modules/secrets.nix`.
+- Never write a secret value into a Nix file. Anything in the config is copied into `/nix/store`, which every user on the machine can read. Declare the secret with sops-nix and refer to its path; the human enters the value. Before creating the first host secret, add the laptop's public age key to the recipients in `.sops.yaml` alongside Sean's. Create `secrets/`, have Sean run `sops secrets/secrets.yaml`, then stage the encrypted file and set `sops.defaultSopsFile = ../secrets/secrets.yaml;` in `modules/secrets.nix`.
 - The pre-commit hook in `.githooks/` runs gitleaks. Each clone needs `git config core.hooksPath .githooks`, and gitleaks installed.
 
 ## Traps
