@@ -45,6 +45,18 @@
     virtualisation.memorySize = 8192;
     virtualisation.cores = 8;
     virtualisation.diskSize = 40960;
+    virtualisation.diskImage = "./x1e-btrfs.qcow2";
+    virtualisation.useDefaultFilesystems = false;
+    virtualisation.fileSystems."/" = {
+      device = "/dev/disk/by-id/virtio-root";
+      fsType = "btrfs";
+      autoFormat = true;
+    };
+    virtualisation.qemu.options = [
+      "-vga none"
+      "-device virtio-vga-gl"
+      "-display gtk,gl=on"
+    ];
     hardware.nvidia.prime.offload.enable = pkgs.lib.mkForce false;
     services.xserver.videoDrivers = pkgs.lib.mkForce [ "modesetting" ];
   };
