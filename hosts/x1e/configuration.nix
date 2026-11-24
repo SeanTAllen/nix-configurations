@@ -1,0 +1,51 @@
+{ pkgs, ... }:
+{
+  imports = [
+    ./hardware-configuration.nix
+    ./disk.nix
+    ../../modules/nvidia.nix
+    ../../modules/power.nix
+    ../../modules/laptop.nix
+    ../../modules/fonts.nix
+    ../../modules/desktop.nix
+    ../../modules/incus.nix
+    ../../modules/apps.nix
+    ../../modules/snapshots.nix
+    ../../modules/secrets.nix
+  ];
+
+  networking.hostName = "x1e";
+  time.timeZone = "America/New_York";
+  i18n.defaultLocale = "en_US.UTF-8";
+
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  nix.settings.experimental-features = [
+    "nix-command"
+    "flakes"
+  ];
+
+  programs.fish.enable = true;
+
+  users.users.sean = {
+    isNormalUser = true;
+    shell = pkgs.fish;
+    extraGroups = [ "wheel" ];
+  };
+
+  # The NixOS release this machine was first installed with. It controls
+  # defaults for stateful data such as database formats, so it stays at the
+  # install-time value when the system is upgraded.
+  system.stateVersion = "26.11";
+
+  # The desktop VM used for testing on another machine (nixos-rebuild
+  # build-vm). It has no NVIDIA card, so the VM drops the NVIDIA driver.
+  virtualisation.vmVariant = {
+    virtualisation.memorySize = 8192;
+    virtualisation.cores = 8;
+    virtualisation.diskSize = 40960;
+    hardware.nvidia.prime.offload.enable = pkgs.lib.mkForce false;
+    services.xserver.videoDrivers = pkgs.lib.mkForce [ "modesetting" ];
+  };
+}
