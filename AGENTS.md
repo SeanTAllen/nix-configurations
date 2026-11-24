@@ -23,7 +23,14 @@ docker run --rm -v "$PWD":/repo -w /repo -v nix-eval-store:/nix nixos/nix:latest
            .#nixosConfigurations.x1e.config.system.build.toplevel.drvPath'
 ```
 
-Run the system as a VM: `nixos-rebuild build-vm --flake .#x1e`, then `./result/bin/run-x1e-vm`.
+Build the desktop VM with `nixos-rebuild build-vm --flake .#x1e`, then run `./result/bin/run-x1e-vm` from the same directory each time. The first run creates a fresh `x1e-btrfs.qcow2` there even if an older `x1e.qcow2` exists. The QEMU window needs a graphical session with working OpenGL.
+
+If QEMU on WSLg reports `eglGetDisplay failed`, use the flake’s Mesa driver.
+
+```sh
+mesa=$(nix build --no-link --print-out-paths .#nixosConfigurations.x1e.pkgs.mesa)
+__EGL_VENDOR_LIBRARY_FILENAMES="$mesa/share/glvnd/egl_vendor.d/50_mesa.json" ./result/bin/run-x1e-vm
+```
 
 Check the niri config with `niri validate -c home/niri/config.kdl`. Where niri isn't installed, including the Docker image, run it through `nix shell nixpkgs#niri -c niri validate -c home/niri/config.kdl`.
 
