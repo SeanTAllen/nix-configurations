@@ -8,6 +8,10 @@ input {
     }
 }
 
+output "eDP-1" {
+    scale 2.5
+}
+
 layout {
     gaps 8
     default-column-width { proportion 1.0; }
