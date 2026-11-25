@@ -1,3 +1,5 @@
+include optional=true "dms/input.kdl"
+
 input {
     keyboard {
         xkb {

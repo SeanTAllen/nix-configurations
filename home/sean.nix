@@ -18,6 +18,12 @@ in
     currentThemeCategory = "generic";
     currentThemeName = "blue";
   };
+  xdg.configFile."dms/config.d/touchpad.json" = duxSettings {
+    touchpadClickMethod = "clickfinger";
+    touchpadDisableWhileTyping = false;
+    touchpadNaturalScroll = false;
+    touchpadTapToClick = false;
+  };
   xdg.configFile."ghostty/config".source = ./ghostty/config;
 
   home.activation.restartDux = lib.hm.dag.entryAfter [ "onFilesChange" ] ''
