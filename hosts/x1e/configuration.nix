@@ -14,7 +14,7 @@
     ../../modules/secrets.nix
   ];
 
-  networking.hostName = "x1e";
+  networking.hostName = "dolly";
   time.timeZone = "America/New_York";
   i18n.defaultLocale = "en_US.UTF-8";
 

@@ -45,8 +45,8 @@
 
   # Fixed container addresses, set in scripts/incus-setup.sh.
   networking.hosts = {
-    "10.0.100.10" = [ "pony-x1e" ];
-    "10.0.100.11" = [ "antithesis-x1e" ];
+    "10.0.100.10" = [ "pony-dolly" ];
+    "10.0.100.11" = [ "antithesis-dolly" ];
   };
 
   # Containers share the host's kernel, so this decides what perf can do

@@ -24,6 +24,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       home-manager,
       nixos-hardware,
@@ -32,7 +33,8 @@
       ...
     }:
     {
-      nixosConfigurations.x1e = nixpkgs.lib.nixosSystem {
+      nixosConfigurations.x1e = self.nixosConfigurations.dolly;
+      nixosConfigurations.dolly = nixpkgs.lib.nixosSystem {
         modules = [
           ./hosts/x1e/configuration.nix
           nixos-hardware.nixosModules.lenovo-thinkpad-x1-extreme-gen3
