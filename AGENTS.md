@@ -29,6 +29,8 @@ Run `bash tests/test-adopt-home-files.sh` to test backup handling.
 
 Run the container browser tests with `python3 -m unittest discover -s tests` in a Python environment with `pydantic-core` installed.
 
+Run the Brave migration checks in [scripts/brave-migration/README.md](scripts/brave-migration/README.md#test-the-migration) when changing the exporter or installer. The graphical check uses a disposable Brave profile directory.
+
 Build the desktop VM with `nixos-rebuild build-vm --flake .#dolly`, then run `./result/bin/run-dolly-vm` from the same directory each time. The VM reuses `x1e-btrfs.qcow2` in that directory and creates it if absent. The QEMU window needs a graphical session with working OpenGL.
 
 If QEMU on WSLg reports `eglGetDisplay failed`, use the flake’s Mesa driver.
