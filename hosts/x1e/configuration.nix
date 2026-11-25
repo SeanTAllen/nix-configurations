@@ -6,6 +6,7 @@
     ../../modules/nvidia.nix
     ../../modules/power.nix
     ../../modules/laptop.nix
+    ../../modules/host-ssh.nix
     ../../modules/fonts.nix
     ../../modules/desktop.nix
     ../../modules/incus.nix
