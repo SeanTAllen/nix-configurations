@@ -28,10 +28,10 @@ incus profile device add dev wayland proxy bind=instance \
 incus profile device add dev gpu gpu
 
 # The addresses must match networking.hosts in modules/incus.nix.
-incus init arch-daily pony-dolly --profile default --profile dev
+incus init arch-daily pony-dolly --profile default --profile dev --profile pony-browser
 incus config device override pony-dolly eth0 ipv4.address=10.0.100.10
 incus start pony-dolly
 
-incus init arch-antithesis antithesis-dolly --profile default --profile dev
+incus init arch-antithesis antithesis-dolly --profile default --profile dev --profile antithesis-browser
 incus config device override antithesis-dolly eth0 ipv4.address=10.0.100.11
 incus start antithesis-dolly

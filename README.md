@@ -3,3 +3,20 @@
 NixOS configurations for my machines.
 
 - `dolly`: ThinkPad X1 Extreme Gen 3. niri with Dux, Incus for development environments.
+
+## Open container links in Brave on Dolly
+
+Applications that use `BROWSER` open HTTP and HTTPS links from `pony-dolly` in Dolly’s `Pony` Brave profile and links from `antithesis-dolly` in `Antithesis`. Create those profiles in Brave if they are missing. Use those exact names.
+
+On Dolly, run `sudo nixos-rebuild switch --flake .#dolly` from this repository, then log out of niri and back in. On a fresh Incus installation, build and import the current development images and run `sh scripts/incus-setup.sh`. The script attaches the matching Incus profiles when it creates the containers.
+
+For existing containers, run each command once on Dolly. Skip it if the container already has that profile.
+
+```sh
+incus profile add pony-dolly pony-browser
+incus profile add antithesis-dolly antithesis-browser
+```
+
+Install the helper in the existing containers using the [wsl-environments instructions](https://github.com/SeanTAllen/wsl-environments/blob/main/incus/README.md).
+
+Open a fresh fish shell as `sean` in each container and run `$BROWSER https://example.org`. Check that the page opens in the corresponding Brave profile on Dolly. If a CLI listens for a sign-in callback on the container’s localhost, that listener is reachable only inside the container. Brave resolves `localhost` on Dolly.
