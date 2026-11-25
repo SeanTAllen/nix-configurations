@@ -50,10 +50,10 @@ binds {
     Mod+T { spawn "nirius" "focus-or-spawn" "--app-id" "^com\\.mitchellh\\.ghostty$" "--" "ghostty"; }
     Mod+P { spawn "nirius" "focus-or-spawn" "--app-id" "^dev\\.sean\\.pony$" "--" \
                   "ghostty" "--class=dev.sean.pony" "--gtk-single-instance=false" \
-                  "--command=incus exec pony-x1e -- su -l sean"; }
+                  "--command=incus exec pony-dolly -- su -l sean"; }
     Mod+A { spawn "nirius" "focus-or-spawn" "--app-id" "^dev\\.sean\\.antithesis$" "--" \
                   "ghostty" "--class=dev.sean.antithesis" "--gtk-single-instance=false" \
-                  "--command=incus exec antithesis-x1e -- su -l sean"; }
+                  "--command=incus exec antithesis-dolly -- su -l sean"; }
 
     // Battery charging on/off, for plane outlets. The notification shows the
     // new state.
