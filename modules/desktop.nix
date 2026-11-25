@@ -5,6 +5,7 @@
   # Dux: the shell (bar, launcher, notifications, lock screen), its file
   # manager, and its login screen.
   programs.dux-shell.enable = true;
+  systemd.user.services.dms.environment.TERMINAL = "${pkgs.ghostty}/bin/ghostty";
   programs.dux-files = {
     enable = true;
     systemd.enable = true;
