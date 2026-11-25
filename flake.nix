@@ -33,6 +33,10 @@
       ...
     }:
     {
+      nixosModules.home-manager = {
+        imports = [ home-manager.nixosModules.home-manager ./modules/home-manager.nix ];
+      };
+
       nixosConfigurations.x1e = self.nixosConfigurations.dolly;
       nixosConfigurations.dolly = nixpkgs.lib.nixosSystem {
         modules = [
@@ -40,12 +44,7 @@
           nixos-hardware.nixosModules.lenovo-thinkpad-x1-extreme-gen3
           disko.nixosModules.disko
           sops-nix.nixosModules.sops
-          home-manager.nixosModules.home-manager
-          {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.users.sean = import ./home/sean.nix;
-          }
+          self.nixosModules.home-manager
         ];
       };
     };
