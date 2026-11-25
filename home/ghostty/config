@@ -1,1 +1,8 @@
-font-family = RobotoMono Nerd Font
+font-family = RobotoMono Nerd Font Mono
+font-size = 13
+theme = One Half Dark
+palette = 8=#5a6374
+cursor-color = #ffffff
+cursor-style = bar
+selection-background = #ffffff
+selection-foreground = #000000

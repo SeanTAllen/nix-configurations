@@ -1,0 +1,93 @@
+[core]
+  trustctime   = false
+
+[color]
+  ui          = auto
+  diff        = auto
+
+[alias]
+  amend     = commit --amend
+  amne      = commit --amend --no-edit
+  branches  = branch --list
+  ci        = commit
+  co        = checkout
+  di        = diff
+  dif       = "!git --no-pager diff"
+  div       = divergence
+  diw       = diff -w
+  out       = outgoing
+  pom       = push origin main
+  pwl       = push --force-with-lease
+  remotes   = remote -v
+  st        = status
+  tags      = tag --list
+  track     = checkout -t
+  upstream  = remote add upstream
+  wipe      = reset --hard HEAD
+
+[push]
+  default = simple
+  autosetupremote = true
+
+[branch]
+  autosetuprebase = always
+  sort = committerdate
+
+[difftool]
+  prompt = false
+
+[diff]
+  algorithm = histogram
+  colormoved = plain
+  mnemonicprefix = true
+  renames = true
+
+[merge]
+  conflictstyle = zdiff3
+
+[mergetool]
+  prompt = false
+
+[rebase]
+  autostash = true
+  autosquash = true
+  updaterefs = true
+
+[filter "lfs"]
+  process = git-lfs filter-process --skip
+  required = true
+  clean = git-lfs clean -- %f
+  smudge = git-lfs smudge --skip %f
+
+[fetch]
+  prune = true
+
+[pull]
+  rebase = true
+
+[rerere]
+  enabled = true
+  autoupdate = true
+
+[help]
+  autocorrect = 50
+
+[init]
+  defaultBranch = main
+
+[column]
+  ui = auto
+
+[tag]
+  sort = version:refname
+
+[core]
+  pager = delta
+
+[interactive]
+  diffFilter = delta --color-only
+
+[delta]
+  navigate = true  # use n and N to move between diff sections
+  side-by-side = true
+  map-styles = bold purple => syntax magenta, bold cyan => syntax blue
