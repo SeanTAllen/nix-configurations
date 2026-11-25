@@ -27,4 +27,11 @@ in
       fi
     fi
   '';
+
+  home.sessionVariables.BROWSER = lib.getExe (pkgs.writeShellScriptBin "open-brave" ''
+    if [[ -S "''${NIRI_SOCKET:-}" ]]; then
+      exec ${pkgs.niri}/bin/niri msg action spawn -- ${pkgs.brave}/bin/brave -- "$@"
+    fi
+    exec ${pkgs.brave}/bin/brave -- "$@"
+  '');
 }
