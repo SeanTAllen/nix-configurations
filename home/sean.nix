@@ -1,13 +1,30 @@
+{ lib, pkgs, ... }:
+let
+  duxSettings = settings: {
+    text = builtins.toJSON settings;
+    onChange = "duxSettingsChanged=1";
+  };
+in
 {
   home.stateVersion = "26.11";
 
   xdg.configFile."niri/config.kdl".source = ./niri/config.kdl;
-  xdg.configFile."dms/config.d/launcher.json".text = builtins.toJSON {
+  xdg.configFile."dms/config.d/launcher.json" = duxSettings {
     launcherEnterAction = "focus";
   };
-  xdg.configFile."dms/config.d/theme.json".text = builtins.toJSON {
+  xdg.configFile."dms/config.d/theme.json" = duxSettings {
     currentThemeCategory = "generic";
     currentThemeName = "blue";
   };
   xdg.configFile."ghostty/config".source = ./ghostty/config;
+
+  home.activation.restartDux = lib.hm.dag.entryAfter [ "onFilesChange" ] ''
+    if [[ -n "''${duxSettingsChanged:-}" ]]; then
+      runtimeDir="''${XDG_RUNTIME_DIR:-/run/user/$UID}"
+      if [[ -S "$runtimeDir/systemd/private" ]]; then
+        XDG_RUNTIME_DIR="$runtimeDir" \
+          ${pkgs.systemd}/bin/systemctl --user try-restart dms.service
+      fi
+    fi
+  '';
 }
