@@ -6,6 +6,8 @@ let
   };
 in
 {
+  imports = [ ./shell.nix ./editors.nix ./git.nix ];
+
   home.stateVersion = "26.11";
 
   xdg.configFile."niri/config.kdl".source = ./niri/config.kdl;
