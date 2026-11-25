@@ -23,6 +23,8 @@ docker run --rm -v "$PWD":/repo -w /repo -v nix-eval-store:/nix nixos/nix:latest
            .#nixosConfigurations.dolly.config.system.build.toplevel.drvPath'
 ```
 
+Run `bash tests/test-host-ssh.sh` on an x86_64 Linux Nix builder with KVM to test OpenSSH and firewall behavior in a disposable NixOS VM.
+
 Run `bash tests/test-adopt-home-files.sh` to test backup handling.
 
 Run the container browser tests with `python3 -m unittest discover -s tests` in a Python environment with `pydantic-core` installed.
