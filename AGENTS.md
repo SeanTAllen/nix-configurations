@@ -23,6 +23,8 @@ docker run --rm -v "$PWD":/repo -w /repo -v nix-eval-store:/nix nixos/nix:latest
            .#nixosConfigurations.dolly.config.system.build.toplevel.drvPath'
 ```
 
+Run `bash tests/test-adopt-home-files.sh` to test backup handling.
+
 Run the container browser tests with `python3 -m unittest discover -s tests` in a Python environment with `pydantic-core` installed.
 
 Build the desktop VM with `nixos-rebuild build-vm --flake .#dolly`, then run `./result/bin/run-dolly-vm` from the same directory each time. The VM reuses `x1e-btrfs.qcow2` in that directory and creates it if absent. The QEMU window needs a graphical session with working OpenGL.
