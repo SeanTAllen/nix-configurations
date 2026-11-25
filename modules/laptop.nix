@@ -2,6 +2,17 @@
   networking.networkmanager.enable = true;
   users.users.sean.extraGroups = [ "networkmanager" ];
 
+  services.keyd = {
+    enable = true;
+    keyboards.default.settings = {
+      global.overload_tap_timeout = 250;
+      main = {
+        meta = "overload(meta, search)";
+        capslock = "overload(control, esc)";
+      };
+    };
+  };
+
   services.pipewire = {
     enable = true;
     # For programs that expect PulseAudio, Zoom among them.
