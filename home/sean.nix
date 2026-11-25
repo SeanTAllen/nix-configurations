@@ -1,5 +1,10 @@
 { lib, pkgs, ... }:
 let
+  setDollyWallpaper = pkgs.writeShellApplication {
+    name = "set-dolly-wallpaper";
+    runtimeInputs = [ pkgs.coreutils pkgs.jq ];
+    text = builtins.readFile ./set-dolly-wallpaper.sh;
+  };
   duxSettings = settings: {
     text = builtins.toJSON settings;
     onChange = "duxSettingsChanged=1";
@@ -26,10 +31,22 @@ in
   };
   xdg.configFile."ghostty/config".source = ./ghostty/config;
 
+  xdg.configFile."systemd/user/dms.service.d/wallpaper.conf" = {
+    text = ''
+      [Service]
+      ExecStartPre=-${lib.getExe setDollyWallpaper} "#001217"
+    '';
+    onChange = "duxUnitChanged=1";
+  };
+
   home.activation.restartDux = lib.hm.dag.entryAfter [ "onFilesChange" ] ''
-    if [[ -n "''${duxSettingsChanged:-}" ]]; then
+    if [[ -n "''${duxSettingsChanged:-}''${duxUnitChanged:-}" ]]; then
       runtimeDir="''${XDG_RUNTIME_DIR:-/run/user/$UID}"
       if [[ -S "$runtimeDir/systemd/private" ]]; then
+        if [[ -n "''${duxUnitChanged:-}" ]]; then
+          XDG_RUNTIME_DIR="$runtimeDir" \
+            ${pkgs.systemd}/bin/systemctl --user daemon-reload
+        fi
         XDG_RUNTIME_DIR="$runtimeDir" \
           ${pkgs.systemd}/bin/systemctl --user try-restart dms.service
       fi
