@@ -16,6 +16,14 @@ let
     runtimeInputs = [ pkgs.coreutils pkgs.jq pkgs.json-glib ];
     text = builtins.readFile ./enable-dux-plugin.sh;
   };
+  enableLauncherPlugin = name:
+    lib.mkIf (osConfig.programs.dux-shell.plugins.${name}.enable or false) {
+      text = ''
+        [Service]
+        ExecStartPre=-${lib.getExe enableDuxPlugin} ${osConfig.programs.dux-shell.plugins.${name}.src}/plugin.json
+      '';
+      onChange = "duxUnitChanged=1";
+    };
   duxSettings = settings: {
     text = builtins.toJSON settings;
     onChange = "duxSettingsChanged=1";
@@ -74,14 +82,8 @@ in
     onChange = "duxUnitChanged=1";
   };
 
-  xdg.configFile."systemd/user/dms.service.d/niri-windows.conf" =
-    lib.mkIf (osConfig.programs.dux-shell.plugins.niriWindows.enable or false) {
-      text = ''
-        [Service]
-        ExecStartPre=-${lib.getExe enableDuxPlugin} ${osConfig.programs.dux-shell.plugins.niriWindows.src}/plugin.json
-      '';
-      onChange = "duxUnitChanged=1";
-    };
+  xdg.configFile."systemd/user/dms.service.d/niri-windows.conf" = enableLauncherPlugin "niriWindows";
+  xdg.configFile."systemd/user/dms.service.d/brave-tabs.conf" = enableLauncherPlugin "tabsLauncher";
 
   home.activation.restartDux = lib.hm.dag.entryAfter [ "onFilesChange" ] ''
     if [[ -n "''${duxSettingsChanged:-}''${duxUnitChanged:-}" ]]; then

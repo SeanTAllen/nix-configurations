@@ -10,6 +10,12 @@ Before Home Manager activation, the service moves each regular file at a managed
 
 If a move fails, activation stops. Files already moved stay at their backup paths. The next successful activation installs the managed links. For a new NixOS host, include `self.nixosModules.home-manager` in its `modules` list.
 
+## Find a Brave tab on Dolly
+
+In Brave, install [TabCtl](https://chromewebstore.google.com/detail/tabctl/baomblllgemcgbignhpbipgiofmjdhpn) only in the `Sean` profile. Other applications running as `sean` can use `tabctl` to read and control tabs in that profile.
+
+Press the Windows key to open Dux. Type `\tab` followed by a space and part of the tab’s title or URL. Choose the result and press Enter. If the Brave window stays in the background, the tab is already selected. Open Dux again and type `!` to choose its window.
+
 ## Open container links in Brave on Dolly
 
 Applications that use `BROWSER` open HTTP and HTTPS links from `pony-dolly` in Dolly’s `Pony` Brave profile and links from `antithesis-dolly` in `Antithesis`. Create those profiles in Brave if they are missing. Use those exact names.
