@@ -94,6 +94,7 @@ binds {
 
     // Screenshots
     Print { screenshot; }
+    Shift+Print hotkey-overlay-title="Copy text from a screen region" { spawn "copy-screen-text"; }
     Alt+Print { screenshot-window; }
 
     Mod+Shift+E { quit; }
