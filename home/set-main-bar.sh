@@ -7,7 +7,7 @@ for ((attempt = 0; attempt < 25; attempt++)); do
 done
 parse_error=$(dms ipc call settings get _parseError)
 if [[ $loaded != true || $parse_error != false ]]; then
-  echo "Cannot configure battery widget: Dux settings loaded=$loaded, parse error=$parse_error" >&2
+  echo "Cannot configure Main Bar: Dux settings loaded=$loaded, parse error=$parse_error" >&2
   exit 1
 fi
 
@@ -38,7 +38,8 @@ dms ipc call settings get barConfigs | jq -s --slurpfile previous /dev/fd/3 '
   | if ($previous | length != 1 or (.[0] | type != "object")) then error("expected one Dux settings object") end
   | .[0] as $bars
   | ($bars | map(if .id == "default" then
-        (.leftWidgets[]?, .centerWidgets[]?, .rightWidgets[]?)
+        .surfaceColor = "inverseSurface"
+        | (.leftWidgets[]?, .centerWidgets[]?, .rightWidgets[]?)
         |= (if . == "battery" or (type == "object" and (if (.id // "") == "" then .widgetId else .id end) == "battery")
             then battery else . end)
       else . end)) as $updated
@@ -50,7 +51,7 @@ if [[ -s $updated ]]; then
     [[ $override > $file && -f $override ]] || continue
     owns_bars=$(jq 'has("barConfigs")' "$override")
     if [[ $owns_bars == true ]]; then
-      echo "Cannot set battery options: $override overrides barConfigs in $file" >&2
+      echo "Cannot configure Main Bar: $override overrides barConfigs in $file" >&2
       exit 1
     fi
   done

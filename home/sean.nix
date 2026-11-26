@@ -1,10 +1,10 @@
 { lib, osConfig, pkgs, ... }:
 let
   dms = "${osConfig.programs.dux-shell.package}/bin/dms";
-  setBatteryWidget = pkgs.writeShellApplication {
-    name = "set-battery-widget";
+  setMainBar = pkgs.writeShellApplication {
+    name = "set-main-bar";
     runtimeInputs = [ pkgs.coreutils osConfig.programs.dux-shell.package pkgs.jq ];
-    text = builtins.readFile ./set-battery-widget.sh;
+    text = builtins.readFile ./set-main-bar.sh;
   };
   setDollyWallpaper = pkgs.writeShellApplication {
     name = "set-dolly-wallpaper";
@@ -43,7 +43,7 @@ in
       [Service]
       ExecStartPost=-${dms} ipc call bar manualHide id default
       ExecStartPost=-${dms} ipc call bar hide id default
-      ExecStartPost=-${lib.getExe setBatteryWidget}
+      ExecStartPost=-${lib.getExe setMainBar}
     '';
     onChange = "duxUnitChanged=1";
   };
