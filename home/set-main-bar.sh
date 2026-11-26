@@ -38,7 +38,7 @@ dms ipc call settings get barConfigs | jq -s --slurpfile previous /dev/fd/3 '
   | if ($previous | length != 1 or (.[0] | type != "object")) then error("expected one Dux settings object") end
   | .[0] as $bars
   | ($bars | map(if .id == "default" then
-        .surfaceColor = "inverseSurface"
+        .surfaceColor = "default"
         | (.leftWidgets[]?, .centerWidgets[]?, .rightWidgets[]?)
         |= (if . == "battery" or (type == "object" and (if (.id // "") == "" then .widgetId else .id end) == "battery")
             then battery else . end)

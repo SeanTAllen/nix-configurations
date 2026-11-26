@@ -48,8 +48,8 @@ update
 echo '[{"id":"default","rightWidgets":["clock"]}]' > "$BARS"
 update
 jq -e --slurpfile before "$BARS" \
-  '.barConfigs == ($before[0] | .[0].surfaceColor = "inverseSurface")' "$file" >/dev/null
-echo '[{"id":"default","surfaceColor":"inverseSurface","rightWidgets":["battery"]}]' > "$BARS"
+  '.barConfigs == ($before[0] | .[0].surfaceColor = "default")' "$file" >/dev/null
+echo '[{"id":"default","surfaceColor":"default","rightWidgets":["battery"]}]' > "$BARS"
 touch "$BARS.loading"
 update
 jq -e '.barConfigs[0] | keys == ["id","rightWidgets","surfaceColor"] and .rightWidgets[0].id == "battery"' "$file" >/dev/null
@@ -58,7 +58,7 @@ jq -e '.barConfigs[0] | keys == ["id","rightWidgets","surfaceColor"] and .rightW
 cat > "$BARS" <<'JSON'
 [
   {
-    "id": "default", "visible": false, "surfaceColor": "default",
+    "id": "default", "visible": false, "surfaceColor": "inverseSurface",
     "leftWidgets": ["apps", "battery"],
     "centerWidgets": [{"id":"battery","widgetId":"volume","label":"Battery","showBatteryPercent":false}, "clock"],
     "rightWidgets": ["cpu", {"widgetId":"battery","options":{"color":"blue"}}, {"id":"","widgetId":"battery"}, {"id":"volume","widgetId":"battery"}]
@@ -74,7 +74,7 @@ jq -e --slurpfile before "$BARS" '
   (.barConfigs[0] | [.leftWidgets[1], .centerWidgets[0], .rightWidgets[1], .rightWidgets[2]]) as $targets
   | .launcherEnterAction == "focus"
   and (.barConfigs | del(.[0].leftWidgets[1], .[0].centerWidgets[0], .[0].rightWidgets[1], .[0].rightWidgets[2]))
-    == ($before[0] | .[0].surfaceColor = "inverseSurface"
+    == ($before[0] | .[0].surfaceColor = "default"
         | del(.[0].leftWidgets[1], .[0].centerWidgets[0], .[0].rightWidgets[1], .[0].rightWidgets[2]))
   and ($targets | map(del(.showBatteryPercent, .showBatteryPercentOnlyOnBattery,
                               .showBatteryPowerCharging, .showBatteryPowerDischarging))
@@ -84,6 +84,13 @@ jq -e --slurpfile before "$BARS" '
 ' "$file" >/dev/null
 
 cp "$BARS" "$scratch/actionable"
+jq '.barConfigs[0].surfaceColor = "inverseSurface"' "$file" > "$scratch/previous"
+cp "$scratch/previous" "$file"
+jq .barConfigs "$file" > "$BARS"
+update
+jq -e --slurpfile previous "$scratch/previous" \
+  '. == ($previous[0] | .barConfigs[0].surfaceColor = "default")' "$file" >/dev/null
+
 jq .barConfigs "$file" > "$BARS"
 touch -d '2000-01-01 UTC' "$file"
 cp "$file" "$scratch/before"
