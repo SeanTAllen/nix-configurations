@@ -1,5 +1,11 @@
 add_newline = false
 
+[username]
+format = '[$user]($style) '
+
+[hostname]
+format = 'on [$hostname]($style) in '
+
 [character]
 success_symbol = "➜"
 error_symbol = "✗"
