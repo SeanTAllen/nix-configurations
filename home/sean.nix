@@ -15,6 +15,7 @@ in
   imports = [ ./shell.nix ./editors.nix ./git.nix ];
 
   home.stateVersion = "26.11";
+  home.file.".ssh/config".source = ./ssh/config;
 
   xdg.configFile."niri/config.kdl".source = ./niri/config.kdl;
   xdg.configFile."dms/config.d/launcher.json" = duxSettings {
