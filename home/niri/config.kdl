@@ -35,6 +35,7 @@ binds {
 
     // Dux
     XF86Search { spawn "dms" "ipc" "spotlight" "toggle"; }
+    Mod+Alt+B { spawn "dms" "ipc" "call" "bar" "toggle" "id" "default"; }
     Mod+N { spawn "dms" "ipc" "notifications" "toggle"; }
     Mod+Comma { spawn "dms" "ipc" "settings" "toggle"; }
     Mod+V { spawn "dms" "ipc" "clipboard" "toggle"; }

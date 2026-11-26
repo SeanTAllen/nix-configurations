@@ -1,5 +1,6 @@
-{ lib, pkgs, ... }:
+{ lib, osConfig, pkgs, ... }:
 let
+  dms = "${osConfig.programs.dux-shell.package}/bin/dms";
   setDollyWallpaper = pkgs.writeShellApplication {
     name = "set-dolly-wallpaper";
     runtimeInputs = [ pkgs.coreutils pkgs.jq ];
@@ -30,6 +31,15 @@ in
     touchpadTapToClick = false;
   };
   xdg.configFile."ghostty/config".source = ./ghostty/config;
+
+  xdg.configFile."systemd/user/dms.service.d/bar.conf" = {
+    text = ''
+      [Service]
+      ExecStartPost=-${dms} ipc call bar manualHide id default
+      ExecStartPost=-${dms} ipc call bar hide id default
+    '';
+    onChange = "duxUnitChanged=1";
+  };
 
   xdg.configFile."systemd/user/dms.service.d/wallpaper.conf" = {
     text = ''
