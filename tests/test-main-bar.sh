@@ -2,7 +2,7 @@
 set -euo pipefail
 trap 'echo "Assertion or setup failed at line $LINENO" >&2' ERR
 
-updater=$(cd -- "$(dirname -- "$0")/../home" && pwd)/set-battery-widget.sh
+updater=$(cd -- "$(dirname -- "$0")/../home" && pwd)/set-main-bar.sh
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 export HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/custom config"
@@ -42,24 +42,28 @@ reject_update() {
   [[ -z $(find "$(dirname "$file")" -name '.battery.*' -print -quit) ]]
 }
 
-echo '[{"id":"default","rightWidgets":["clock"]}]' > "$BARS"
+echo '[{"id":"dock","rightWidgets":["battery"]}]' > "$BARS"
 update
 [[ ! -e $file ]]
-echo '[{"id":"default","rightWidgets":["battery"]}]' > "$BARS"
+echo '[{"id":"default","rightWidgets":["clock"]}]' > "$BARS"
+update
+jq -e --slurpfile before "$BARS" \
+  '.barConfigs == ($before[0] | .[0].surfaceColor = "inverseSurface")' "$file" >/dev/null
+echo '[{"id":"default","surfaceColor":"inverseSurface","rightWidgets":["battery"]}]' > "$BARS"
 touch "$BARS.loading"
 update
-jq -e '.barConfigs[0] | keys == ["id","rightWidgets"] and .rightWidgets[0].id == "battery"' "$file" >/dev/null
+jq -e '.barConfigs[0] | keys == ["id","rightWidgets","surfaceColor"] and .rightWidgets[0].id == "battery"' "$file" >/dev/null
 [[ -w $file ]]
 
 cat > "$BARS" <<'JSON'
 [
   {
-    "id": "default", "visible": false,
+    "id": "default", "visible": false, "surfaceColor": "default",
     "leftWidgets": ["apps", "battery"],
     "centerWidgets": [{"id":"battery","widgetId":"volume","label":"Battery","showBatteryPercent":false}, "clock"],
     "rightWidgets": ["cpu", {"widgetId":"battery","options":{"color":"blue"}}, {"id":"","widgetId":"battery"}, {"id":"volume","widgetId":"battery"}]
   },
-  {"id":"dock","rightWidgets":["battery",{"id":"volume","size":2}]}
+  {"id":"dock","surfaceColor":"surfaceContainerHigh","rightWidgets":["battery",{"id":"volume","size":2}]}
 ]
 JSON
 echo '{"launcherEnterAction":"focus","barConfigs":[]}' > "$file"
@@ -70,7 +74,8 @@ jq -e --slurpfile before "$BARS" '
   (.barConfigs[0] | [.leftWidgets[1], .centerWidgets[0], .rightWidgets[1], .rightWidgets[2]]) as $targets
   | .launcherEnterAction == "focus"
   and (.barConfigs | del(.[0].leftWidgets[1], .[0].centerWidgets[0], .[0].rightWidgets[1], .[0].rightWidgets[2]))
-    == ($before[0] | del(.[0].leftWidgets[1], .[0].centerWidgets[0], .[0].rightWidgets[1], .[0].rightWidgets[2]))
+    == ($before[0] | .[0].surfaceColor = "inverseSurface"
+        | del(.[0].leftWidgets[1], .[0].centerWidgets[0], .[0].rightWidgets[1], .[0].rightWidgets[2]))
   and ($targets | map(del(.showBatteryPercent, .showBatteryPercentOnlyOnBattery,
                               .showBatteryPowerCharging, .showBatteryPowerDischarging))
            == [{id:"battery"}, {id:"battery",widgetId:"volume",label:"Battery"}, {widgetId:"battery",options:{color:"blue"}}, {id:"",widgetId:"battery"}])
