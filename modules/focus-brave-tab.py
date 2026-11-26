@@ -41,7 +41,7 @@ def focus_target(tabctl, niri, tab_id):
                                  for w in before.values()):
         return None
     urgent_before = {w["id"] for w in before.values() if w["is_urgent"]}
-    return old_window, new_title, urgent_before
+    return old_window, new_title, urgent_before, len(before) == 1
 
 
 def activate(tabctl, niri, tab_id):
@@ -56,35 +56,48 @@ def activate(tabctl, niri, tab_id):
         subprocess.run([tabctl, "activate", tab_id], check=True, timeout=5)
         return
 
-    old_window, new_title, urgent_before = target
+    old_window, new_title, continuously_urgent, sole_window = target
+    window_id = old_window["id"]
 
-    def competing_request(snapshot):
-        return any(w["is_urgent"] and w["id"] != old_window["id"] and w["id"] not in urgent_before
-                   for w in snapshot.values())
+    def conflicting(snapshot):
+        continuously_urgent.intersection_update(w["id"] for w in snapshot.values() if w["is_urgent"])
+        return window_id not in snapshot or any(
+            w["id"] != window_id and
+            (w["title"] == new_title or (w["is_urgent"] and w["id"] not in continuously_urgent))
+            for w in snapshot.values())
+
+    def matches(window, sole, fresh_urgency):
+        return window["title"] == new_title and (
+            sole or old_window["title"] != new_title or fresh_urgency)
 
     subprocess.run([tabctl, "activate", "--focused", tab_id], check=True, timeout=5)
     deadline = time.monotonic() + 1
     while time.monotonic() < deadline:
         snapshot = windows(niri)
-        if competing_request(snapshot):
+        if conflicting(snapshot):
             return
-        candidate = unique_window(snapshot, new_title)
-        if candidate and candidate["id"] == old_window["id"]:
+        sole_window = sole_window and len(snapshot) == 1
+        candidate = snapshot[window_id]
+        fresh_urgency = candidate["is_urgent"] and window_id not in continuously_urgent
+        if matches(candidate, sole_window, fresh_urgency):
             if candidate["is_focused"]:
                 return
-            if candidate["is_urgent"] and (not old_window["is_urgent"] or old_window["title"] != new_title):
-                if tab_titles(tabctl, tab_id) != (new_title, new_title, True):
-                    return
-                snapshot = windows(niri)
-                if competing_request(snapshot):
-                    return
-                current = unique_window(snapshot, new_title)
-                if (current and current["id"] == candidate["id"]
-                        and current["is_urgent"] and not current["is_focused"]):
-                    subprocess.run([niri, "msg", "action", "focus-window", "--id",
-                                    str(candidate["id"])], check=True, timeout=2)
-                return
+            break
         time.sleep(0.05)
+    else:
+        return
+
+    if tab_titles(tabctl, tab_id) != (new_title, new_title, True):
+        return
+    snapshot = windows(niri)
+    if conflicting(snapshot):
+        return
+    current = snapshot[window_id]
+    sole_window = sole_window and len(snapshot) == 1
+    fresh_urgency = fresh_urgency and current["is_urgent"]
+    if not current["is_focused"] and matches(current, sole_window, fresh_urgency):
+        subprocess.run([niri, "msg", "action", "focus-window", "--id", str(window_id)],
+                       check=True, timeout=2)
 
 
 if __name__ == "__main__":
