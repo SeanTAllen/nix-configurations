@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 trap 'echo "Assertion or setup failed at line $LINENO" >&2' ERR
 
-updater=$(cd -- "$(dirname -- "$0")/../home" && pwd)/set-dolly-wallpaper.sh
+updater=$(cd -- "$(dirname -- "$0")/../home" && pwd)/set-dolly-appearance.sh
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 export HOME="$scratch/home"
@@ -10,6 +10,10 @@ unset XDG_STATE_HOME
 
 update() {
   bash "$updater" '#001217'
+}
+
+assert_appearance() {
+  jq -e '.wallpaperPath == "#001217" and .isLightMode == false and .themeModeAutoEnabled == false' "$1" >/dev/null
 }
 
 reject_update() {
@@ -21,17 +25,25 @@ reject_update() {
 }
 
 update
-jq -e '.wallpaperPath == "#001217"' "$HOME/.local/state/dms/session.json" >/dev/null
+assert_appearance "$HOME/.local/state/dms/session.json"
 
 export XDG_STATE_HOME="$scratch/custom state"
 session="$XDG_STATE_HOME/dms/session.json"
 mkdir -p -- "$(dirname -- "$session")"
-original='{"wallpaperPath":"previous","monitorWallpapers":{"HDMI-1":"photo"},"configVersion":7}'
+for previous in '{}' \
+  '{"wallpaperPath":"previous","isLightMode":false,"themeModeAutoEnabled":false}' \
+  '{"wallpaperPath":"#001217","isLightMode":false,"themeModeAutoEnabled":true}'; do
+  printf '%s\n' "$previous" > "$session"
+  update
+  assert_appearance "$session"
+done
+
+original='{"wallpaperPath":"#001217","isLightMode":true,"themeModeAutoEnabled":false,"monitorWallpapers":{"HDMI-1":"photo"},"configVersion":7}'
 printf '%s\n' "$original" > "$session"
 ln "$session" "$scratch/before"
 update
-jq -e '.wallpaperPath == "#001217"' "$session" >/dev/null
-jq -e --argjson original "$original" 'del(.wallpaperPath) == ($original | del(.wallpaperPath))' "$session" >/dev/null
+assert_appearance "$session"
+jq -e --argjson original "$original" 'del(.isLightMode) == ($original | del(.isLightMode))' "$session" >/dev/null
 cmp "$scratch/before" <(printf '%s\n' "$original")
 
 touch -d '2000-01-01 UTC' "$session"

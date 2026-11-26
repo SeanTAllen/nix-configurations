@@ -6,10 +6,10 @@ let
     runtimeInputs = [ pkgs.coreutils osConfig.programs.dux-shell.package pkgs.jq ];
     text = builtins.readFile ./set-main-bar.sh;
   };
-  setDollyWallpaper = pkgs.writeShellApplication {
-    name = "set-dolly-wallpaper";
+  setDollyAppearance = pkgs.writeShellApplication {
+    name = "set-dolly-appearance";
     runtimeInputs = [ pkgs.coreutils pkgs.jq ];
-    text = builtins.readFile ./set-dolly-wallpaper.sh;
+    text = builtins.readFile ./set-dolly-appearance.sh;
   };
   duxSettings = settings: {
     text = builtins.toJSON settings;
@@ -29,6 +29,7 @@ in
   xdg.configFile."dms/config.d/theme.json" = duxSettings {
     currentThemeCategory = "generic";
     currentThemeName = "blue";
+    syncModeWithPortal = false;
   };
   xdg.configFile."dms/config.d/touchpad.json" = duxSettings {
     touchpadClickMethod = "clickfinger";
@@ -48,10 +49,11 @@ in
     onChange = "duxUnitChanged=1";
   };
 
-  xdg.configFile."systemd/user/dms.service.d/wallpaper.conf" = {
+  xdg.configFile."systemd/user/dms.service.d/appearance.conf" = {
     text = ''
       [Service]
-      ExecStartPre=-${lib.getExe setDollyWallpaper} "#001217"
+      Environment=DMS_DISABLE_MATUGEN=1
+      ExecStartPre=-${lib.getExe setDollyAppearance} "#001217"
     '';
     onChange = "duxUnitChanged=1";
   };
