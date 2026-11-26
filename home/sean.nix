@@ -26,6 +26,16 @@ in
   xdg.configFile."dms/config.d/launcher.json" = duxSettings {
     launcherEnterAction = "focus";
   };
+  xdg.configFile."dms/config.d/notifications.json" = duxSettings {
+    notificationRules = [
+      {
+        field = "appName";
+        matchType = "regex";
+        pattern = ".*";
+        action = "ignore";
+      }
+    ];
+  };
   xdg.configFile."dms/config.d/theme.json" = duxSettings {
     currentThemeCategory = "generic";
     currentThemeName = "blue";
