@@ -13,6 +13,7 @@ output "eDP-1" {
 }
 
 layout {
+    focus-ring { off; }
     gaps 8
     default-column-width { proportion 1.0; }
     preset-column-widths {
