@@ -1,6 +1,16 @@
 { lib, osConfig, pkgs, ... }:
 let
   dms = "${osConfig.programs.dux-shell.package}/bin/dms";
+  copyScreenText = pkgs.writeShellApplication {
+    name = "copy-screen-text";
+    runtimeInputs = [
+      osConfig.programs.dux-shell.package
+      pkgs.moreutils
+      (pkgs.tesseract.override { enableLanguages = [ "eng" ]; })
+      pkgs.wl-clipboard
+    ];
+    text = builtins.readFile ./copy-screen-text.sh;
+  };
   setMainBar = pkgs.writeShellApplication {
     name = "set-main-bar";
     runtimeInputs = [ pkgs.coreutils osConfig.programs.dux-shell.package pkgs.jq ];
@@ -32,6 +42,7 @@ in
 {
   imports = [ ./shell.nix ./editors.nix ./git.nix ];
 
+  home.packages = [ copyScreenText ];
   home.stateVersion = "26.11";
   home.file.".ssh/config".source = ./ssh/config;
 
