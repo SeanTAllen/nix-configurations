@@ -1,5 +1,7 @@
 { pkgs, ... }:
 {
+  imports = [ ./brave-tabs.nix ];
+
   programs.niri.enable = true;
 
   # Dux: the shell (bar, launcher, notifications, lock screen), its file
