@@ -42,6 +42,7 @@ in
     syncModeWithPortal = false;
   };
   xdg.configFile."dms/config.d/touchpad.json" = duxSettings {
+    touchpadAccelSpeed = 0.3;
     touchpadClickMethod = "clickfinger";
     touchpadDisableWhileTyping = false;
     touchpadNaturalScroll = false;
