@@ -11,6 +11,11 @@ let
     runtimeInputs = [ pkgs.coreutils pkgs.jq ];
     text = builtins.readFile ./set-dolly-appearance.sh;
   };
+  enableDuxPlugin = pkgs.writeShellApplication {
+    name = "enable-dux-plugin";
+    runtimeInputs = [ pkgs.coreutils pkgs.jq pkgs.json-glib ];
+    text = builtins.readFile ./enable-dux-plugin.sh;
+  };
   duxSettings = settings: {
     text = builtins.toJSON settings;
     onChange = "duxSettingsChanged=1";
@@ -68,6 +73,15 @@ in
     '';
     onChange = "duxUnitChanged=1";
   };
+
+  xdg.configFile."systemd/user/dms.service.d/niri-windows.conf" =
+    lib.mkIf (osConfig.programs.dux-shell.plugins.niriWindows.enable or false) {
+      text = ''
+        [Service]
+        ExecStartPre=-${lib.getExe enableDuxPlugin} ${osConfig.programs.dux-shell.plugins.niriWindows.src}/plugin.json
+      '';
+      onChange = "duxUnitChanged=1";
+    };
 
   home.activation.restartDux = lib.hm.dag.entryAfter [ "onFilesChange" ] ''
     if [[ -n "''${duxSettingsChanged:-}''${duxUnitChanged:-}" ]]; then
