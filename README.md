@@ -14,7 +14,7 @@ If a move fails, activation stops. Files already moved stay at their backup path
 
 In Brave, install [TabCtl](https://chromewebstore.google.com/detail/tabctl/baomblllgemcgbignhpbipgiofmjdhpn) only in the `Sean` profile. Other applications running as `sean` can use `tabctl` to read and control tabs in that profile.
 
-Press the Windows key to open Dux. Type `\tab` followed by a space and part of the tab’s title or URL. Choose the result and press Enter. If the Brave window stays in the background, the tab is already selected. Open Dux again and type `!` to choose its window.
+Press the Windows key to open Dux. Type `@` followed by part of the tab’s title or URL, for example `@github`. Choose the result and press Enter. If the Brave window stays in the background, the tab is already selected. Open Dux again and type `!` to choose its window.
 
 ## Open container links in Brave on Dolly
 

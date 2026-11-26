@@ -23,11 +23,21 @@ let
 in
 {
   programs.dux-shell.plugins.tabsLauncher.src = pkgs.runCommand "dux-tabs-launcher" { } ''
-    cp -R ${launcher}/. "$out"
-    chmod u+w "$out" "$out/TabsLauncher.qml"
+    install -Dm644 -t "$out" ${launcher}/{plugin.json,TabsLauncher{,Settings}.qml,screenshot.png,README.md,LICENSE}
+    substituteInPlace "$out/plugin.json" \
+      --replace-fail '"trigger": "\\tab"' '"trigger": "@"'
     substituteInPlace "$out/TabsLauncher.qml" \
+      --replace-fail 'property string trigger: "tab"' 'property string trigger: "@"' \
+      --replace-fail '"tabsLauncher", "trigger", "tab"' '"tabsLauncher", "trigger", "@"' \
       --replace-fail 'root.effectiveTabctlPath(), "activate", "--focused", item._tabId' \
         '"${pkgs.python3}/bin/python3", "${./focus-brave-tab.py}", root.effectiveTabctlPath(), "${pkgs.niri}/bin/niri", item._tabId'
+    substituteInPlace "$out/TabsLauncherSettings.qml" \
+      --replace-fail 'triggerSetting.value || "tab"' 'triggerSetting.value || "@"' \
+      --replace-fail 'placeholder: "\\tab"' 'placeholder: "@"' \
+      --replace-fail 'defaultValue: "tab"' 'defaultValue: "@"'
+    substituteInPlace "$out/README.md" \
+      --replace-fail 'Type `\tab`' 'Type `@`' \
+      --replace-fail 'Prefix to list open tabs | `tab`' 'Prefix to list open tabs | `@`'
   '';
 
   environment.systemPackages = lib.optional enabled tabctl;
