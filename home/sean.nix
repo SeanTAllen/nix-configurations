@@ -1,6 +1,11 @@
 { lib, osConfig, pkgs, ... }:
 let
   dms = "${osConfig.programs.dux-shell.package}/bin/dms";
+  devContainerCommand = name: pkgs.writeShellApplication {
+    inherit name;
+    runtimeInputs = [ osConfig.virtualisation.incus.clientPackage ];
+    text = builtins.readFile ./dev-container.sh;
+  };
   copyScreenText = pkgs.writeShellApplication {
     name = "copy-screen-text";
     runtimeInputs = [
@@ -42,7 +47,9 @@ in
 {
   imports = [ ./shell.nix ./editors.nix ./git.nix ];
 
-  home.packages = [ copyScreenText ];
+  home.packages = [ copyScreenText ] ++ map devContainerCommand [
+    "dev-start" "dev-stop" "dev-container-shell"
+  ];
   home.stateVersion = "26.11";
   home.file.".ssh/config".source = ./ssh/config;
 
