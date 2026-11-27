@@ -29,6 +29,10 @@ incus profile device add dev gpu gpu
 
 # The addresses must match networking.hosts in modules/incus.nix.
 incus init arch-daily pony-dolly --profile default --profile dev --profile pony-browser
+profiles=$(incus profile list --format=csv --columns=n)
+if printf '%s\n' "$profiles" | grep -Fxq pony-zulip; then
+  incus profile add pony-dolly pony-zulip
+fi
 incus config device override pony-dolly eth0 ipv4.address=10.0.100.10
 incus start pony-dolly
 

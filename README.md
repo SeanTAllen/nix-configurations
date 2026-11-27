@@ -6,9 +6,11 @@ NixOS configurations for my machines.
 
 ## Existing dotfiles
 
-Before Home Manager activation, the service moves each regular file at a managed path to a backup beside it. For example, `~/.config/fish/config.fish` becomes `~/.config/fish/config.fish.hm-backup`. If that name is taken, the service tries `.hm-backup.1`, `.hm-backup.2`, and so on. It skips names already in use or needed by Home Manager and leaves earlier backups in place. It skips symlinks and files reached through symlinked directories.
+Before Home Manager activation, the service moves a regular file to a backup beside it when it occupies an exact destination listed in Home Manager’s generated `home-files` tree. For example, `~/.config/fish/config.fish` becomes `~/.config/fish/config.fish.hm-backup`. If that name is taken, the service tries `.hm-backup.1`, `.hm-backup.2`, and so on. It skips names already in use or needed by Home Manager and leaves earlier backups in place. It skips symlinks and files reached through symlinked directories.
 
 If a move fails, activation stops. Files already moved stay at their backup paths. The next successful activation installs the managed links. For a new NixOS host, include `self.nixosModules.home-manager` in its `modules` list.
+
+On Dolly, Home Manager links `~/.zuliprc` and `~/.zuliprc-seans-agent-bot` to the decrypted credentials. If either path already holds a different file or link, activation stops. Move the conflicting file or link before retrying.
 
 ## Find a Brave tab on Dolly
 

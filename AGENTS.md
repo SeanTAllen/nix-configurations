@@ -44,7 +44,7 @@ Check the niri config with `niri validate -c home/niri/config.kdl`. Where niri i
 
 ## Conventions
 
-- Never write a secret value into a Nix file. Anything in the config is copied into `/nix/store`, which every user on the machine can read. Declare the secret with sops-nix and refer to its path; the human enters the value. For the first host secret, create `secrets/`, have Sean run `sops secrets/secrets.yaml`, then stage the encrypted file and set `sops.defaultSopsFile = ../secrets/secrets.yaml;` in `modules/secrets.nix`.
+- Keep plaintext secrets out of Nix files. Every user on the machine can read `/nix/store`. Have Sean enter new values in `sops secrets/secrets.yaml` using the recipients in `.sops.yaml`. Declare each secret with sops-nix and refer to its runtime path.
 - The pre-commit hook in `.githooks/` runs gitleaks. Each clone needs `git config core.hooksPath .githooks`, and gitleaks installed.
 
 ## Traps
