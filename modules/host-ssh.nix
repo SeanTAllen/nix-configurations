@@ -32,6 +32,7 @@ in
   };
   users.users.sean.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB2E+pWZ2/serxuN42LtQOcOjTs3htWP3+Whs3gPYfno sean@seantallen.com"
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcBg9T9Z68mRF57xGDQ/L0KG830Lu/kNjJFgJAojXn0 sean@pony-dolly"
   ];
 
   networking.nftables.tables.dolly_ssh = {
