@@ -48,7 +48,10 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("control-port.service")
 
     keys = machine.succeed("ssh-keygen -lf ${etc."ssh/authorized_keys.d/sean".source}").splitlines()
-    assert len(keys) == 1 and keys[0].split()[1] == "SHA256:80dmtuOKn1ilmxCV1rcrKH8W0jHieygu4yh0ZdKkMQE", keys
+    assert sorted(key.split()[1] for key in keys) == [
+        "SHA256:80dmtuOKn1ilmxCV1rcrKH8W0jHieygu4yh0ZdKkMQE",
+        "SHA256:N5MuDJPMxivMFSMAiTdDM6/QClRKlRBs+8sABimBAps",
+    ], keys
     settings = machine.succeed(
         "sshd -T -f ${etc."ssh/sshd_config".source} -C user=sean,host=client,addr=10.177.1.2"
     ).splitlines()
