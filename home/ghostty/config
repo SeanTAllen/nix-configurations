@@ -6,3 +6,4 @@ cursor-color = #ffffff
 cursor-style = bar
 selection-background = #ffffff
 selection-foreground = #000000
+keybind = shift+insert=paste_from_clipboard
