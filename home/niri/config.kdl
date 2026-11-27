@@ -8,6 +8,10 @@ input {
     }
 }
 
+gestures {
+    hot-corners { off; }
+}
+
 output "eDP-1" {
     scale 2.5
 }
