@@ -47,7 +47,7 @@ binds {
     Mod+Alt+B { spawn "dms" "ipc" "call" "bar" "toggle" "id" "default"; }
     Mod+N { spawn "dms" "ipc" "notifications" "toggle"; }
     Mod+Comma { spawn "dms" "ipc" "settings" "toggle"; }
-    Mod+V { spawn "dms" "ipc" "clipboard" "toggle"; }
+    Mod+Shift+V { spawn "dms" "ipc" "clipboard" "toggle"; }
     Mod+X { spawn "dms" "ipc" "powermenu" "toggle"; }
     Super+Alt+L { spawn "dms" "ipc" "lock" "lock"; }
     XF86AudioRaiseVolume allow-when-locked=true { spawn "dms" "ipc" "audio" "increment" "3"; }
@@ -73,6 +73,7 @@ binds {
 
     // Windows and columns
     Mod+Q { close-window; }
+    Mod+W { close-window; }
     Mod+Left { focus-column-left; }
     Mod+Right { focus-column-right; }
     Mod+Up { focus-window-up; }

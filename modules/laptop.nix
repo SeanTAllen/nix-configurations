@@ -1,3 +1,9 @@
+let
+  passThroughCV = modifier: {
+    c = "M-${modifier}-c";
+    v = "M-${modifier}-v";
+  };
+in
 {
   networking.networkmanager.enable = true;
   users.users.sean.extraGroups = [ "networkmanager" ];
@@ -10,6 +16,14 @@
         meta = "overload(meta, search)";
         capslock = "overload(control, esc)";
       };
+      meta = {
+        c = "C-insert";
+        v = "S-insert";
+      };
+      "meta+shift" = passThroughCV "S";
+      "meta+control" = passThroughCV "C";
+      "meta+alt" = passThroughCV "A";
+      "meta+altgr" = passThroughCV "G";
     };
   };
 
