@@ -22,6 +22,11 @@ layout {
     }
 }
 
+animations {
+    horizontal-view-movement { off; }
+    workspace-switch { off; }
+}
+
 prefer-no-csd
 
 hotkey-overlay {
