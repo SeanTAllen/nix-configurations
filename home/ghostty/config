@@ -7,3 +7,5 @@ cursor-style = bar
 selection-background = #ffffff
 selection-foreground = #000000
 keybind = shift+insert=paste_from_clipboard
+keybind = ctrl+super+left=previous_tab
+keybind = ctrl+super+right=next_tab
