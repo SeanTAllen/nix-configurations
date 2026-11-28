@@ -49,8 +49,13 @@ class Zulip:
 
 
 def enroll(api, environment, payload):
-    if not isinstance(payload, dict) or set(payload) != {"name", "capability"}:
+    required = {"name", "capability"}
+    if not isinstance(payload, dict) or not required <= payload.keys() <= required | {"target", "expected_email"}:
         raise EnrollmentError("Expected a name and session capability.")
+    target = {"environment": environment, "site": "https://" + HOST}
+    legacy_request = environment == "wsl" and payload.keys() == required
+    if not legacy_request and payload.get("target") != target:
+        raise EnrollmentError("The SSH key or site does not match the saved enrollment environment.")
     name, cap = payload["name"], payload["capability"]
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,55}", name):
         raise EnrollmentError("Choose a 1–56 character name using letters, digits, space, '.', '_' or '-'.")
@@ -59,6 +64,8 @@ def enroll(api, environment, payload):
     digest = hashlib.sha256(f"v1:{environment}:{cap}".encode()).hexdigest()[:40]
     short = "agent-" + digest
     email = f"{short}-bot@{HOST}"
+    if "expected_email" in payload and payload["expected_email"] != email:
+        raise EnrollmentError("The saved session capability belongs to a different bot.")
     user_path = "users/" + quote(email, safe="")
     issuer = api.get("users/me")
     if issuer["is_bot"] or issuer["role"] != 400 or issuer["delivery_email"] != ISSUER:
@@ -67,6 +74,8 @@ def enroll(api, environment, payload):
     if status != 200:
         if status not in (400, 404):
             raise EnrollmentError(f"Zulip bot lookup failed (HTTP {status}).")
+        if "expected_email" in payload:
+            raise EnrollmentError("The previously enrolled bot is missing.")
         status, _ = api.request("bots", {"short_name": short, "full_name": f"{name.strip()} ({digest[:8]})"})
         if status not in (200, 400):
             raise EnrollmentError(f"Zulip bot creation failed (HTTP {status}). Retry enrollment.")
@@ -89,7 +98,11 @@ def main():
     raw = sys.stdin.buffer.read(2049)
     if len(raw) > 2048:
         raise EnrollmentError("Enrollment request too large.")
-    reply = enroll(Zulip(ISSUER, SECRET.read_text().strip()), sys.argv[1], json.loads(raw))
+    request = json.loads(raw)
+    if request == {"operation": "check"}:
+        reply = {"service": "zulip-enrollment", "site": "https://" + HOST, "environment": sys.argv[1]}
+    else:
+        reply = enroll(Zulip(ISSUER, SECRET.read_text().strip()), sys.argv[1], request)
     print(json.dumps(reply))
 
 
