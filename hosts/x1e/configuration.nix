@@ -31,6 +31,13 @@
 
   programs.fish.enable = true;
 
+  programs.dux-shell.package = pkgs.dux-shell.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      chmod u+w ../quickshell/Modals
+      patch -d .. -p1 --fuzz=0 < ${./dux-shortcut-labels.patch}
+    '';
+  });
+
   users.users.sean = {
     isNormalUser = true;
     uid = 1000;
