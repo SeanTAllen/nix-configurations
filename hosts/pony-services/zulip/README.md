@@ -35,10 +35,11 @@ sudo pony-zulip-compose exec -T zulip /sbin/entrypoint.sh app:backup
 sudo pony-zulip-compose exec -T zulip tar czf - -C /data . |
   age -r "$RECOVERY_RECIPIENT" -o "$backup_dir/$archive"
 cp -L /etc/pony-zulip/{compose.yaml,compose.override.yaml} "$backup_dir/"
+cp /etc/nixos/secrets/pony-services/zulip.yaml "$backup_dir/"
 scp -r "$backup_dir" "$BACKUP_DESTINATION"
 ```
 
-The archive includes the new PostgreSQL dump under `/data/backups/`, uploads and Zulip's own generated secrets. Daily dumps kept in the live Docker volume stay on the same disk as the service. Keep the encrypted SOPS file from the matching configuration revision with the backup. Keep the private recovery identity separately. After confirming the copy arrived, remove the local staging directory.
+The archive includes the new PostgreSQL dump under `/data/backups/`, uploads and Zulip's own generated secrets. Zulip keeps daily database dumps on the service disk indefinitely. Check available space and prune old dumps after verifying an off-host copy. The copied `zulip.yaml` holds the encrypted Compose environment for recovery. Keep the private recovery identity separately. After confirming the copy arrived, remove the local staging directory.
 
 ## Rehearse a restore
 
