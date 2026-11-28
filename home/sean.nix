@@ -6,6 +6,9 @@ let
     runtimeInputs = [ osConfig.virtualisation.incus.clientPackage ];
     text = builtins.readFile ./dev-container.sh;
   };
+  braveTabShortcuts = pkgs.writeShellScriptBin "brave-tab-shortcuts" ''
+    exec ${lib.getExe pkgs.python3} ${./brave-tab-shortcuts.py}
+  '';
   copyScreenText = pkgs.writeShellApplication {
     name = "copy-screen-text";
     runtimeInputs = [
@@ -47,7 +50,7 @@ in
 {
   imports = [ ./shell.nix ./editors.nix ./git.nix ];
 
-  home.packages = [ copyScreenText ] ++ map devContainerCommand [
+  home.packages = [ braveTabShortcuts copyScreenText ] ++ map devContainerCommand [
     "dev-start" "dev-stop" "dev-container-shell"
   ];
   home.stateVersion = "26.11";

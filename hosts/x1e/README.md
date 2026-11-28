@@ -4,6 +4,12 @@
 
 Home Manager links `~/.zuliprc` and `~/.zuliprc-seans-agent-bot` to the decrypted credentials. If either path already holds a different file or link, activation stops. Move the conflicting file or link before retrying.
 
+## Switch tabs in Ghostty and Brave
+
+On the built-in keyboard, hold Caps Lock and left Alt, then press Left for the previous tab or Right for the next. On an external keyboard, use Ctrl and the Windows key with the arrows.
+
+After rebuilding, quit Brave completely and run `brave-tab-shortcuts` on Dolly. Leave Brave closed until the command finishes. Run it again after creating a Brave profile. Home Manager installs the Ghostty shortcuts during the rebuild.
+
 ## Find a Brave tab
 
 In Brave, install [TabCtl](https://chromewebstore.google.com/detail/tabctl/baomblllgemcgbignhpbipgiofmjdhpn) only in the `Sean` profile. Other applications running as `sean` can use `tabctl` to read and control tabs in that profile.
