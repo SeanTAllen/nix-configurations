@@ -3,6 +3,19 @@ let
     c = "M-${modifier}-c";
     v = "M-${modifier}-v";
   };
+  launcherKey = "overload(meta, search)";
+  keyboardSettings = modifiers: {
+    global.overload_tap_timeout = 250;
+    main = modifiers // { capslock = "overload(control, esc)"; };
+    meta = {
+      c = "C-insert";
+      v = "S-insert";
+    };
+    "meta+shift" = passThroughCV "S";
+    "meta+control" = passThroughCV "C";
+    "meta+alt" = passThroughCV "A";
+    "meta+altgr" = passThroughCV "G";
+  };
 in
 {
   networking.networkmanager.enable = true;
@@ -10,20 +23,14 @@ in
 
   services.keyd = {
     enable = true;
-    keyboards.default.settings = {
-      global.overload_tap_timeout = 250;
-      main = {
-        meta = "overload(meta, search)";
-        capslock = "overload(control, esc)";
+    keyboards.default.settings = keyboardSettings { meta = launcherKey; };
+    keyboards.builtin = {
+      ids = [ "0001:0001:09b4e68d" ];
+      settings = keyboardSettings {
+        leftalt = launcherKey;
+        leftmeta = "layer(alt)";
+        rightmeta = launcherKey;
       };
-      meta = {
-        c = "C-insert";
-        v = "S-insert";
-      };
-      "meta+shift" = passThroughCV "S";
-      "meta+control" = passThroughCV "C";
-      "meta+alt" = passThroughCV "A";
-      "meta+altgr" = passThroughCV "G";
     };
   };
 
