@@ -2,6 +2,7 @@
 {
   imports = [
     ./hardware-configuration.nix
+    ./intertouch.nix
     ./disk.nix
     ../../modules/nvidia.nix
     ../../modules/power.nix
