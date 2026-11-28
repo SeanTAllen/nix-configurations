@@ -6,7 +6,7 @@ Development work on `dolly` happens in Incus containers whose images are defined
 
 ## Commands
 
-If a VM test, the graphical Brave migration test, or the Zulip Compose test gains an input, update its path filters in `.github/workflows/ci.yml` so changes to that input run the test.
+If an integration test gains an input, update its path filters in `.github/workflows/ci.yml` so changes to that input run the test.
 
 Run each evaluation below before proposing any change. They catch wrong option names and missing unfree entries without building anything. Flakes only see files git tracks, so `git add` a new file first or Nix reports it missing.
 
@@ -28,6 +28,8 @@ docker run --rm -v "$PWD":/repo -w /repo -v nix-eval-store:/nix nixos/nix:latest
 
 Run `bash tests/test-host-ssh.sh` on an x86_64 Linux Nix builder with KVM to test OpenSSH and firewall behavior in a disposable NixOS VM.
 
+Check the nightly timers and dispatch requests against a built system with `python3 tests/test-nightly-workflows.py "$(nix build --no-link --print-out-paths .#nixosConfigurations.pony-services.config.system.build.toplevel)"`.
+
 Run `bash tests/test-adopt-home-files.sh` to test backup handling.
 
 Run the container browser tests with `python3 -m unittest discover -s tests` in a Python environment with `pydantic-core` installed.
@@ -47,7 +49,7 @@ Check the niri config with `niri validate -c home/niri/config.kdl`. Where niri i
 
 ## Conventions
 
-- Keep plaintext secrets out of Nix files. Every user on the machine can read `/nix/store`. Have Sean enter new values with sops. Use the recipient rule for each host in `.sops.yaml`. Dolly uses `secrets/secrets.yaml`. The Zulip server on pony-services uses `secrets/pony-services/zulip.yaml`. Declare each secret with sops-nix and refer to its runtime path.
+- Keep plaintext secrets out of Nix files. Every user on the machine can read `/nix/store`. Have Sean enter new values with sops. Use the recipient rule for each host in `.sops.yaml`. Dolly uses `secrets/secrets.yaml`. Each service on pony-services uses its own file under `secrets/pony-services/`. Declare each secret with sops-nix and refer to its runtime path.
 - The pre-commit hook in `.githooks/` runs gitleaks. Each clone needs `git config core.hooksPath .githooks`, and gitleaks installed.
 
 ## Traps

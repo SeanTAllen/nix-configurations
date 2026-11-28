@@ -4,8 +4,11 @@
     ./hardware-configuration.nix
     ./disk.nix
     ./zulip
+    ./nightlies
     ../../modules/host-ssh.nix
   ];
+
+  sops.age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
 
   networking.hostName = "pony-services";
   networking.networkmanager.enable = true;

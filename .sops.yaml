@@ -1,5 +1,5 @@
 creation_rules:
-  - path_regex: ^secrets/pony-services/zulip\.yaml$
+  - path_regex: ^secrets/pony-services/(zulip|nightlies)\.yaml$
     age: >-
       age1m8e4fgnj6gxzdnvw705cgx4cu062nxs0fywakpths4t0pyhekfjqx7e3pj,
       age1rytvqfheepsqzapp99tgtlkzaqjwf2nydal2qggqpve54x02ee0szwmcux
