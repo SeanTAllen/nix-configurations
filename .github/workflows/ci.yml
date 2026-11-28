@@ -44,7 +44,7 @@ jobs:
           nix shell "$PACKAGES.keyd" -c keyd check "$builtin" "$default"
       - name: Run shell tests
         run: |
-          nix shell "$PACKAGES.jq" "$PACKAGES.json-glib" "$PACKAGES.moreutils" -c bash -e <<'SH'
+          nix shell "$PACKAGES.coreutils" "$PACKAGES.jq" "$PACKAGES.json-glib" "$PACKAGES.moreutils" -c bash -e <<'SH'
           for test in tests/test-{adopt-home-files,copy-screen-text,dolly-appearance,intertouch,main-bar,niri-windows}.sh; do
             echo "Running $test"
             bash "$test"
