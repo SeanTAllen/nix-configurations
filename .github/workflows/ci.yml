@@ -66,38 +66,19 @@ jobs:
           python3 -m unittest discover -s scripts/brave-migration/tests
           python3 scripts/brave-migration/tests/transfer.py
           SH
+      - name: Test integration job selection
+        run: |
+          bash tests/test-select-integrations.sh
+          changed=$(git diff --name-only HEAD^1 HEAD -- .github/ci .github/workflows/ci.yml tests/test-integration-inputs.sh)
+          if [[ -n "$changed" ]]; then
+            bash tests/test-integration-inputs.sh
+          fi
       - name: Select integration tests
         id: select
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          changes=$(mktemp)
-          git diff --no-renames --name-only -z "$BASE...$HEAD" > "$changes"
-          python3 - "$changes" >> "$GITHUB_OUTPUT" <<'PY'
-          import json
-          import os
-          import sys
-          from fnmatch import fnmatchcase
-          from pathlib import Path
-
-          paths = os.fsdecode(Path(sys.argv[1]).read_bytes()).split('\0')
-          shared = ['.github/workflows/ci.yml', 'flake.nix', 'flake.lock', 'hosts/*.nix']
-          vm = [*shared, 'modules/*.nix']
-          inputs = {
-              'host-ssh': [*vm, 'modules/home-ssh.py', 'tests/*host-ssh*'],
-              'zulip-secrets': [*vm, 'modules/adopt-home-files.sh', 'scripts/incus-setup.sh',
-                               'home/sean.nix', 'secrets/*', '.sops.yaml', 'tests/*zulip-secrets*'],
-              'nightly-workflows': [*shared, 'hosts/pony-services/nightlies/*', '.sops.yaml',
-                                   'secrets/pony-services/nightlies.yaml', 'tests/test-nightly-workflows.py'],
-              'zulip-compose': [*shared, 'hosts/pony-services/zulip/*', '.sops.yaml',
-                                'secrets/pony-services/*', 'tests/test-zulip-compose.sh'],
-              'brave-migration': [*shared, 'modules/apps.nix', 'scripts/brave-migration/*'],
-          }
-          jobs = [job for job, patterns in inputs.items()
-                  if any(fnmatchcase(path, pattern) for path in paths for pattern in patterns)]
-          print('integration=' + json.dumps(jobs))
-          PY
+          base=$(git rev-parse HEAD^1)
+          jobs=$(bash .github/ci/select-integrations.sh "$base")
+          echo "integration=$jobs" >> "$GITHUB_OUTPUT"
 
   integration:
     needs: check
@@ -130,13 +111,7 @@ jobs:
           HOST_CONFIG: .#nixosConfigurations.pony-services.config
         run: |
           system=$(nix build --no-link --print-out-paths "$HOST_CONFIG.system.build.toplevel")
-          nix eval --json "$HOST_CONFIG" --apply 'cfg:
-            let unit = cfg.systemd.services.pony-zulip;
-                secret = cfg.sops.secrets.zulip-compose-env;
-            in cfg.virtualisation.docker.enable && builtins.elem "multi-user.target" unit.wantedBy
-              && builtins.elem "docker.service" unit.requires && builtins.elem "docker.service" unit.after
-              && secret.key == "compose_env" && builtins.elem "pony-zulip.service" secret.restartUnits
-          ' | jq -e .
+          nix eval --impure --json --file .github/ci/integration-inputs.nix zulip-compose.configured | jq -e .
           compose=$(nix build --no-link --print-out-paths "$PACKAGES.docker-compose")
           nix shell "$PACKAGES.age" -c bash tests/test-zulip-compose.sh "$compose/bin/docker-compose" \
             "$system/etc/pony-zulip/compose.yaml" "$system/etc/pony-zulip/compose.override.yaml"
