@@ -45,7 +45,10 @@ pkgs.testers.runNixOSTest {
       authorizedKeysInHomedir = false;
       settings = { AllowUsers = [ "sean" ]; PasswordAuthentication = false; };
     };
-    users.users.sean.isNormalUser = true;
+    users.users.sean = {
+      isNormalUser = true;
+      openssh.authorizedKeys.keys = [ (builtins.readFile ../hosts/pony-services/zulip/enrollment/wsl.pub) ];
+    };
     virtualisation.memorySize = 512;
   };
 
@@ -75,6 +78,40 @@ pkgs.testers.runNixOSTest {
     enrollment.fail("test -e /tmp/shell-ran")
     refusal(f"{ssh} -i /tmp/other {dest} true", "Permission denied")
     refusal(f"{enrolled} -W localhost:22 {dest} </dev/null", "administratively prohibited")
+    enrollment.succeed(
+        "mount --bind /tmp/other.pub /etc/ssh/authorized_keys.d/sean",
+        "ssh-keygen -q -t ed25519 -N \"\" -f /tmp/environment",
+        "test -f /etc/ssh/lookup-zulip-enrollment-key && test ! -L /etc/ssh/lookup-zulip-enrollment-key",
+    )
+    admin = ssh + " -i /tmp/other sean@localhost pony-zulip-register-environment"
+    dynamic = ssh + " -i /tmp/environment"
+    probe = """echo '{"operation":"check"}' | """
+    refusal(f"{dynamic} {dest} </dev/null", "Permission denied")
+    import json
+    legacy = "${../hosts/pony-services/zulip/enrollment/wsl.pub}"
+    assert json.loads(enrollment.succeed(f"{admin} <{legacy}"))["environment"] == "wsl"
+    enrollment.succeed("test -z \"$(ls -A /var/lib/zulip-enrollment)\"")
+    registered = json.loads(enrollment.succeed(f"{admin} </tmp/environment.pub"))
+    host_key = enrollment.succeed("cat /etc/ssh/ssh_host_ed25519_key.pub").split()
+    assert registered["host_key"] == " ".join(host_key[:2])
+    assert registered["host"] == "pony-services.elephant-moth.ts.net"
+    identity = registered["environment"]
+    import hashlib, base64
+    blob = enrollment.succeed("cat /tmp/environment.pub").split()[1]
+    assert identity == hashlib.sha256(base64.b64decode(blob)).hexdigest()
+    assert json.loads(enrollment.succeed(f"{admin} </tmp/environment.pub")) == registered
+    def check_probe(client, expected):
+        result = json.loads(enrollment.succeed(f"{probe}{client} {dest}"))
+        assert result["site"] == "https://zulip.elephant-moth.ts.net", result
+        assert result["service"] == "zulip-enrollment" and result["environment"] == expected, result
+    check_probe(enrolled, "wsl")
+    check_probe(dynamic, identity)
+    refusal(f"echo 'bad-key' | {admin}", "Expected an OpenSSH Ed25519 public key")
+    refusal(f"{dynamic} {dest} 'touch /tmp/escalated'", "stdin only")
+    refusal(f"{dynamic} -W localhost:22 {dest} </dev/null", "administratively prohibited")
+    enrollment.fail("test -e /tmp/escalated")
+    enrollment.succeed(f"rm /var/lib/zulip-enrollment/{identity}")
+    refusal(f"{dynamic} {dest} </dev/null", "Permission denied")
     machine.wait_for_unit("NetworkManager.service")
     machine.wait_for_unit("sshd.service")
     machine.wait_for_unit("control-port.service")
