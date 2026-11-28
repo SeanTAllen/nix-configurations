@@ -116,4 +116,8 @@ jobs:
         run: |
           dbus_config=$(nix build --no-link --print-out-paths "$PACKAGES.makeDBusConf")
           sudo install -D -m 644 "$dbus_config/session.conf" /etc/dbus-1/session.conf
+          brave=$(nix build --no-link --print-out-paths "$PACKAGES.brave")
+          profile="$brave/opt/brave.com/brave/apparmor.d/brave-browser-stable"
+          sed "s| /opt/brave.com/brave/brave | $brave/opt/brave.com/brave/brave |" "$profile" > "$RUNNER_TEMP/brave-browser-stable"
+          sudo apparmor_parser -r "$RUNNER_TEMP/brave-browser-stable"
           nix shell "$PACKAGES.brave" "$PACKAGES.age" "$PACKAGES.python3" -c python3 scripts/brave-migration/tests/transfer.py
