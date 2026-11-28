@@ -1,5 +1,5 @@
+{ pkgs ? (builtins.getFlake (toString ./.)).nixosConfigurations.dolly.pkgs }:
 let
-  pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.dolly.pkgs;
   python = pkgs.python3.withPackages (ps: [ ps.pyatspi ps.pygobject3 ]);
   inherit (pkgs) lib;
 in pkgs.writeShellScriptBin "dolly-brave-settings" ''

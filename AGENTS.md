@@ -6,7 +6,7 @@ Development work on `dolly` happens in Incus containers whose images are defined
 
 ## Commands
 
-If an integration test gains an input, update its path filters in `.github/workflows/ci.yml` so changes to that input run the test.
+When an integration test gains an input, check its entry in `.github/ci/integration-inputs.nix`. Add the input if the entry does not already cover it.
 
 Run each evaluation below before proposing any change. They catch wrong option names and missing unfree entries without building anything. Flakes only see files git tracks, so `git add` a new file first or Nix reports it missing.
 
