@@ -8,7 +8,7 @@ let
   compose = pkgs.writeShellScriptBin "pony-zulip-compose" ''
     exec ${pkgs.docker-compose}/bin/docker-compose \
       --project-name pony-zulip --env-file ${credentials} \
-      -f ${upstream} -f ${./compose.override.yaml} "$@"
+      -f ${upstream} -f ${./compose.override.yaml} -f ${./funnel.yaml} "$@"
   '';
 in
 {
@@ -23,6 +23,7 @@ in
   environment.etc."pony-zulip/zulip.yaml".source = config.sops.secrets.zulip-compose-env.sopsFile;
   environment.etc."pony-zulip/compose.yaml".source = upstream;
   environment.etc."pony-zulip/compose.override.yaml".source = ./compose.override.yaml;
+  environment.etc."pony-zulip/funnel.yaml".source = ./funnel.yaml;
 
   systemd.services.pony-zulip = {
     description = "Zulip for Pony development agents";

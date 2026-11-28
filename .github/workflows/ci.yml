@@ -114,7 +114,8 @@ jobs:
           nix eval --impure --json --file .github/ci/integration-inputs.nix zulip-compose.configured | jq -e .
           compose=$(nix build --no-link --print-out-paths "$PACKAGES.docker-compose")
           nix shell "$PACKAGES.age" -c bash tests/test-zulip-compose.sh "$compose/bin/docker-compose" \
-            "$system/etc/pony-zulip/compose.yaml" "$system/etc/pony-zulip/compose.override.yaml"
+            "$system/etc/pony-zulip/compose.yaml" "$system/etc/pony-zulip/compose.override.yaml" \
+            "$system/etc/pony-zulip/funnel.yaml"
       - name: Migrate disposable Brave profiles
         if: matrix.test == 'brave-migration'
         env:

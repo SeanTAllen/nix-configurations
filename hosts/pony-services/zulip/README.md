@@ -1,6 +1,6 @@
 # Zulip on pony-services
 
-Connect to the tailnet and open https://zulip.elephant-moth.ts.net. Tailscale Serve forwards requests to `127.0.0.1:8080`. Zulip has no SMTP delivery. Email invitations and password-reset emails will not arrive.
+Open https://zulip.elephant-moth.ts.net. Once Tailscale Funnel is enabled, you can reach Zulip from outside the tailnet. Registration requires an invitation. Zulip has no SMTP delivery. Email invitations and password-reset emails will not arrive.
 
 ## Create the organization
 
@@ -12,7 +12,7 @@ sudo pony-zulip-compose exec -u zulip zulip \
   /home/zulip/deployments/current/manage.py generate_realm_creation_link
 ```
 
-Anyone who can reach the server and has this single-use link can create the organization. Open it yourself on a tailnet device and finish registering the first owner. The command-line link skips email confirmation. Ordinary invite links still require email confirmation when signing up with a password.
+Anyone who can reach the server and has this single-use link can create the organization. Open it yourself and finish registering the first owner. The command-line link skips email confirmation. Ordinary invite links still require email confirmation when signing up with a password.
 
 ## Set up mobile push notifications
 
@@ -31,7 +31,7 @@ If Pony Development has more than ten users, apply for the free Community plan a
 
 Install or update to the current Zulip mobile app to receive end-to-end encrypted push notifications. An organization owner can also [require encrypted notifications for all users](https://zulip.com/help/mobile-notifications#require-end-to-end-encryption-for-mobile-push-notifications).
 
-Connect your phone to the tailnet and sign in to `https://zulip.elephant-moth.ts.net` in the Zulip app. If you signed in before registration, log out and sign in again. Allow notifications for Zulip in the phone's settings.
+Sign in to `https://zulip.elephant-moth.ts.net` in the Zulip app. If you signed in before registration, log out and sign in again. Allow notifications for Zulip in the phone's settings.
 
 In the web or desktop app, open **Personal settings → Notifications**. In the **Mobile** column, enable **DMs, mentions, and alerts**. If you want phone notifications while using Zulip on the desktop, also enable **Send mobile notifications even if I’m online**. [Zulip mobile notification settings](https://zulip.com/help/mobile-notifications)
 
@@ -39,9 +39,57 @@ Put the phone app in the background. If you left notifications while online disa
 
 ## Configuration and credentials
 
-The systemd unit `pony-zulip.service` manages the Compose project. Run `sudo pony-zulip-compose ps` to check its containers. The two Compose files are in `/etc/pony-zulip/`. The wrapper reads `/run/secrets/zulip-compose-env`, which sops-nix installs for root from the encrypted `compose_env` string in `secrets/pony-services/zulip.yaml`.
+The systemd unit `pony-zulip.service` manages the Compose project. Run `sudo pony-zulip-compose ps` to check its containers. The Compose files are in `/etc/pony-zulip/`. The production wrapper adds `funnel.yaml`. Its `funnel` container runs a separate userspace Tailscale daemon in the Zulip container’s network namespace. The wrapper reads `/run/secrets/zulip-compose-env`, which sops-nix installs for root from the encrypted `compose_env` string in `secrets/pony-services/zulip.yaml`.
 
 The string contains one assignment per line. `ZULIP__POSTGRES_PASSWORD`, `ZULIP__MEMCACHED_PASSWORD`, `ZULIP__RABBITMQ_PASSWORD`, `ZULIP__REDIS_PASSWORD` and `ZULIP__SECRET_KEY` each have an independently generated value. There is no SMTP credential to provision. Keep the encrypted file and access to Sean's recovery identity off the server. The same credentials are needed after a restore. Changing the PostgreSQL password also requires updating the role in the existing database.
+
+## Publish Zulip with Tailscale Funnel
+
+Before the first activation that includes `funnel.yaml`, ensure that the external volume exists, including when upgrading an existing host. The command below reuses the volume if staging already created it.
+
+```sh
+sudo docker volume create pony-zulip-funnel_state
+```
+
+In the tailnet policy, give tailnet admins ownership of `tag:zulip-funnel` and grant the `funnel` node attribute only to that tag.
+
+### Migrate the existing private service
+
+Keep `svc:zulip` serving while you test public HTTPS on a separate name.
+
+1. Before activating the new configuration, run the userspace daemon from `funnel.yaml` in a standalone staging container. Mount `pony-zulip-funnel_state` at `/var/lib/tailscale`. Give staging its own network namespace and enroll it as `zulip-funnel-stage` with `tag:zulip-funnel`. Check the staged device’s DNS name and record its Tailscale IP.
+2. In the staging namespace, run a disposable HTTP server bound to `127.0.0.1:17890` that returns a known text response. Configure the staging daemon with `tailscale funnel --bg --https=443 http://127.0.0.1:17890`. On a tailnet device and on a phone disconnected from the tailnet, open `https://zulip-funnel-stage.elephant-moth.ts.net`. Verify the expected text over HTTPS and check that the backend received the staging hostname, HTTPS scheme, and the client address from the proxy.
+3. Turn the staging listener off with `tailscale funnel --https=443 off`. Stop the HTTP server and the staging daemon, preserving the daemon’s Tailscale state volume. Only then activate the new NixOS configuration. Check that `sudo pony-zulip-compose exec funnel tailscale ip -4` returns the recorded IP and that Zulip still works through the private service.
+4. Record the private service definition, host, and approval. Once the cutover is approved, drain the old service advertisement and release its name. Run `sudo pony-zulip-compose exec funnel tailscale set --hostname=zulip` and continue with the DNS check below.
+
+### Enroll a fresh device and check its name
+
+For a fresh installation or a replacement host, enroll the dedicated device from the running Compose project. Follow the login link and approve the device if the tailnet requires it.
+
+```sh
+sudo pony-zulip-compose exec funnel tailscale up --hostname=zulip \
+  --advertise-tags=tag:zulip-funnel --accept-dns=false --accept-routes=false --ssh=false
+```
+
+For both a renamed staging device and a fresh device, inspect its assigned DNS name.
+
+```sh
+sudo pony-zulip-compose exec -T funnel tailscale status --json
+```
+
+Check that `Self.DNSName` is exactly `zulip.elephant-moth.ts.net.`, including the trailing dot. If Tailscale assigned a suffix, stop here. Confirm that the organization requires an invitation and check which channels, if any, anonymous visitors can read. Once those settings are approved for public access, enable the HTTPS listener.
+
+```sh
+sudo pony-zulip-compose exec funnel tailscale funnel --bg --https=443 http://127.0.0.1:80
+```
+
+From a phone outside the tailnet, open `https://zulip.elephant-moth.ts.net/api/v1/server_settings` and verify that `realm_url` is `https://zulip.elephant-moth.ts.net`. Check that an anonymous visit to `/register/` requires an invitation, then sign in to the mobile app. Existing push registration uses the same hostname.
+
+To return to tailnet-only access, run `sudo pony-zulip-compose exec funnel tailscale funnel --https=443 off`. Rename the dedicated device to release the exact `zulip` DNS label. Recreate the saved `svc:zulip` definition, run the following command on the Galago host, then approve it under **Services → zulip** in the Tailscale admin console. Verify the original URL from another tailnet device.
+
+```sh
+sudo tailscale serve --service=svc:zulip --https=443 http://127.0.0.1:8080
+```
 
 ## Take an encrypted backup off the host
 
@@ -67,7 +115,7 @@ The archive includes the new PostgreSQL dump under `/data/backups/`, uploads and
 
 Use a trusted disposable Linux VM with Docker Compose, age, sops and jq. Give it the copied Compose files, archive and matching encrypted SOPS file. Compare the copied Compose files and encrypted SOPS file against the outputs of the trusted deployment revision before using them. Use a private root Bash session in the directory containing the verified Compose files. Point `ARCHIVE` and `SOPS_FILE` at the corresponding files. Make the recovery identity available securely, set `RECOVERY_IDENTITY` to its path and configure SOPS to read it. If the identity is a native age identity file, set `SOPS_AGE_KEY_FILE="$RECOVERY_IDENTITY"` and export it.
 
-The following commands create a fresh Compose project with its own volumes and internal network. The restored Zulip publishes no host ports. The decrypted environment exists under `/run` for the duration of the rehearsal.
+The following commands use only the application Compose files and create a fresh project with its own volumes and internal network. The restored Zulip publishes no host ports. The decrypted environment exists under `/run` for the duration of the rehearsal.
 
 ```bash
 set -euo pipefail
@@ -119,11 +167,12 @@ age -d -i "${RECOVERY_IDENTITY:?}" "${ARCHIVE:?}" |
 scp zulip-recovery.tar.gz.age "$REPLACEMENT:"
 ```
 
-On the replacement, keep clients disconnected during recovery. Stop `pony-zulip.service` and confirm you are on the replacement host. Extract the archive into the fresh application volume and supply the saved dump basename.
+On the replacement, keep clients disconnected during recovery. Stop `pony-zulip.service` and confirm you are on the replacement host. Create the empty Funnel state volume for the replacement device, then extract the archive into the fresh application volume and supply the saved dump basename.
 
 ```bash
 set -euo pipefail
 sudo systemctl stop pony-zulip.service
+sudo docker volume create pony-zulip-funnel_state
 sudo -v
 sudo age -d -i /etc/ssh/ssh_host_ed25519_key ~/zulip-recovery.tar.gz.age |
   sudo pony-zulip-compose run --rm --no-deps -T --entrypoint tar zulip xzf - -C /data
@@ -132,10 +181,16 @@ sudo systemctl start pony-zulip.service
 sudo pony-zulip-compose ps
 ```
 
-Assign the replacement the `tag:pony-services` tag. Advertise the existing `svc:zulip` service from the replacement, then approve the new host under **Services → zulip** in the Tailscale admin console.
+Assign the replacement host `tag:pony-services`. Release the lost Funnel device’s `zulip` name in the tailnet admin console. Follow [Enroll a fresh device and check its name](#enroll-a-fresh-device-and-check-its-name) through the `Self.DNSName` check. Keep Funnel disabled and start a tailnet-only HTTPS listener on the enrolled device.
 
 ```sh
-sudo tailscale serve --service=svc:zulip --https=443 http://127.0.0.1:8080
+sudo pony-zulip-compose exec funnel tailscale serve --bg --https=443 http://127.0.0.1:80
 ```
 
-From another tailnet device, check that `https://zulip.elephant-moth.ts.net/api/v1/server_settings` returns a successful response with the expected realm URL. Sign in with an existing account, open a message from before the backup and download its attachment before reopening access.
+From a tailnet device, open `https://zulip.elephant-moth.ts.net`. Sign in with an existing account, open a message from before the backup and download its attachment. Verify that registration requires an invitation and that the web-public channel settings are appropriate for public access. Once these checks pass, turn off the private listener.
+
+```sh
+sudo pony-zulip-compose exec funnel tailscale serve --https=443 off
+```
+
+Enable Funnel and run the off-tailnet phone checks in [Publish Zulip with Tailscale Funnel](#publish-zulip-with-tailscale-funnel).

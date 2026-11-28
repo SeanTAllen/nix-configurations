@@ -1,0 +1,23 @@
+services:
+  zulip:
+    environment:
+      LOADBALANCER_IPS: 127.0.0.1
+  funnel:
+    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+    entrypoint: ["/usr/local/bin/tailscaled"]
+    command: ["--tun=userspace-networking", "--statedir=/var/lib/tailscale"]
+    network_mode: service:zulip
+    depends_on:
+      zulip:
+        condition: service_healthy
+        restart: true
+    volumes:
+      - funnel_state:/var/lib/tailscale
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+volumes:
+  funnel_state:
+    name: pony-zulip-funnel_state
+    external: true

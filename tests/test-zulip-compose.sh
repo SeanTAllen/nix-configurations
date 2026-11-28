@@ -5,6 +5,7 @@ umask 077
 compose=${1:?expected the docker-compose executable}
 upstream=${2:?expected the upstream Compose file}
 override=${3:?expected the pony-services override}
+funnel=${4:?expected the pony-services Funnel overlay}
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 project="pony-zulip-ci-$(cat /proc/sys/kernel/random/uuid)"
@@ -17,11 +18,15 @@ for name in POSTGRES_PASSWORD MEMCACHED_PASSWORD RABBITMQ_PASSWORD REDIS_PASSWOR
 done > "$work/fixture.env"
 base=(--env-file "$work/fixture.env" -f "$upstream" -f "$override")
 source_stack() {
-  "$compose" -p "$project" "${base[@]}" -f "$work/source.yaml" "$@"
+  "$compose" -p "$project" "${base[@]}" -f "$funnel" -f "$work/source.yaml" "$@"
 }
 recovery() {
   "$compose" -p "$project-restore" "${base[@]}" -f "$work/recover.yaml" "$@"
 }
+"$compose" -p "$project" "${base[@]}" -f "$funnel" config --format json > "$work/deployment.json"
+export ZULIP_FIXTURE_PROXY_IMAGE
+ZULIP_FIXTURE_PROXY_IMAGE=$(jq -er '.services.zulip.image' "$work/deployment.json")
+
 cat > "$work/source.yaml" <<'YAML'
 services:
   zulip:
@@ -32,6 +37,42 @@ services:
       SETTING_ZULIP_ADMINISTRATOR: owner@example.com
       SETTING_EMAIL_BACKEND: django.core.mail.backends.dummy.EmailBackend
       SETTING_ZULIP_SERVICES_URL: http://127.0.0.1:1
+  funnel:
+    image: ${ZULIP_FIXTURE_PROXY_IMAGE}
+    entrypoint: [nginx]
+    command: [-c, /fixture.conf, -e, stderr]
+    healthcheck:
+      disable: true
+    configs:
+      - source: fixture_proxy
+        target: /fixture.conf
+configs:
+  fixture_proxy:
+    content: |
+      user root;
+      master_process off;
+      daemon off;
+      events {}
+      http {
+        access_log off;
+        server {
+          listen 127.0.0.1:18080;
+          location / {
+            proxy_set_header Host $$http_host;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header X-Forwarded-For $$remote_addr;
+            proxy_pass http://127.0.0.1:80;
+          }
+        }
+      }
+volumes:
+  funnel_state: !override {}
+YAML
+cat > "$work/recreate.yaml" <<'YAML'
+services:
+  zulip:
+    labels:
+      ci.zulip.recreated: "true"
 YAML
 cat > "$work/recover.yaml" <<'YAML'
 services:
@@ -44,24 +85,39 @@ networks:
     internal: true
 YAML
 
-"$compose" -p "$project" "${base[@]}" config --format json > "$work/deployment.json"
 jq -e '
   ([.services[].ports[]? | [.host_ip, .published, .target, .protocol]] ==
    [["127.0.0.1", "8080", 80, "tcp"]]) and
   (all(.services[]; .build == null and (.image | test("@sha256:[a-f0-9]{64}$")))) and
+  (.volumes.funnel_state == {external: true, name: "pony-zulip-funnel_state"}) and
+  (.services.funnel |
+    .network_mode == "service:zulip" and
+    .depends_on.zulip.condition == "service_healthy" and .depends_on.zulip.restart and
+    .entrypoint == ["/usr/local/bin/tailscaled"] and
+    .command == ["--tun=userspace-networking", "--statedir=/var/lib/tailscale"] and
+    [.volumes[] | [.type, .source, .target]] == [["volume", "funnel_state", "/var/lib/tailscale"]] and
+    .cap_drop == ["ALL"] and .cap_add == null and .devices == null and .privileged != true and
+    (.security_opt | index("no-new-privileges:true") != null) and .secrets == null) and
   (.services.zulip.environment.TRUST_GATEWAY_IP == "True") and
   (.services.zulip.environment.SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS == "True") and
   (.services.zulip.environment.SETTING_ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS == "False") and
   (.services.zulip.environment.SETTING_EXTERNAL_HOST == "zulip.elephant-moth.ts.net")
 ' "$work/deployment.json" >/dev/null
 for fixture in source_stack recovery; do
-  "$fixture" config --format json | jq -e '
+  "$fixture" config --format json | jq -e --arg fixture "$fixture" '
     .name as $project |
     (.services.zulip.environment.SETTING_ZULIP_SERVICES_URL == "http://127.0.0.1:1") and
     all((.volumes + .networks) | to_entries[];
         .value.name == ($project + "_" + .key) and (.value.external != true)) and
-    all(.services[]; .container_name == null and .network_mode == null and
-        all(.volumes[]?; .type == "volume"))
+    all(.services | to_entries[];
+        .value.container_name == null and all(.value.volumes[]?; .type == "volume") and
+        .value.network_mode == (if .key == "funnel" then "service:zulip" else null end)) and
+    (if $fixture == "source_stack" then
+       .services.funnel.entrypoint == ["nginx"] and .volumes.funnel_state != null
+     else
+       .services.funnel == null and .volumes.funnel_state == null and
+       .networks.default.internal and all(.services[].ports[]?; false)
+     end)
   ' >/dev/null
 done
 cleanup() {
@@ -98,6 +154,27 @@ assert settings.ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS is False, settings.ZULIP_S
 assert settings.ZULIP_SERVICES_URL == "http://127.0.0.1:1", settings.ZULIP_SERVICES_URL
 '
 source_stack exec -T -u zulip zulip "$manage" create_realm 'Recovery fixture' "$email" 'Fixture Owner' --password "$password"
+probe_proxy() {
+  local path="/api/v1/server_settings?funnel=$1"
+  source_stack exec -T zulip curl --silent --show-error --fail --noproxy '*' \
+    --retry-connrefused --retry 3 --max-time 10 --interface 127.0.0.2 \
+    -H "Host: $host" -H 'X-Forwarded-For: 192.0.2.123' "http://127.0.0.1:18080$path" |
+    jq -e --arg url "https://$host" '.realm_url == $url and .realm_name == "Recovery fixture"' >/dev/null
+  source_stack exec -T zulip cat /var/log/nginx/access.log |
+    awk -v path="$path" '$1 == "127.0.0.2" && index($0, path) { found=1 } END { exit !found }'
+}
+
+probe_proxy before
+source_stack exec -T funnel tee /var/lib/tailscale/fixture <<< "$project" >/dev/null
+old_zulip=$(source_stack ps -q zulip)
+old_funnel=$(source_stack ps -q funnel)
+source_stack -f "$work/recreate.yaml" up -d --no-build --wait --wait-timeout 600
+[[ $(source_stack ps -q zulip) != "$old_zulip" ]]
+[[ $(source_stack ps -q funnel) != "$old_funnel" ]]
+probe_proxy after
+[[ $(source_stack exec -T funnel cat /var/lib/tailscale/fixture) == "$project" ]]
+address=$(source_stack port zulip 80)
+[[ "$address" == 127.0.0.1:* ]]
 request /api/v1/server_settings |
   jq -e --arg url "https://$host" '.realm_url == $url and .realm_name == "Recovery fixture"' >/dev/null
 key=$(request /api/v1/fetch_api_key --data-urlencode "username=$email" --data-urlencode "password=$password" | jq -er .api_key)
