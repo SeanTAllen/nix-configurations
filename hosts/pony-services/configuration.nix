@@ -4,6 +4,7 @@
     ./hardware-configuration.nix
     ./disk.nix
     ./zulip
+    ./zulip/enrollment
     ./nightlies
     ../../modules/host-ssh.nix
   ];

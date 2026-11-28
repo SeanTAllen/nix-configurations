@@ -38,11 +38,43 @@ pkgs.testers.runNixOSTest {
     };
   };
 
+  nodes.enrollment = {
+    imports = [ ../hosts/pony-services/zulip/enrollment/ssh.nix ];
+    services.openssh = {
+      enable = true;
+      authorizedKeysInHomedir = false;
+      settings = { AllowUsers = [ "sean" ]; PasswordAuthentication = false; };
+    };
+    users.users.sean.isNormalUser = true;
+    virtualisation.memorySize = 512;
+  };
+
   testScript = { nodes, ... }: let
     refresh = nodes.machine.systemd.services.home-ssh-lan.serviceConfig.ExecReload;
   in ''
     from datetime import timedelta
 
+    enrollment.wait_for_unit("sshd.service")
+    enrollment.succeed(
+        "ssh-keygen -q -t ed25519 -N \"\" -f /tmp/issuer-test",
+        "ssh-keygen -q -t ed25519 -N \"\" -f /tmp/other",
+        "printf 'localhost ' >/tmp/pin; cat /etc/ssh/ssh_host_ed25519_key.pub >>/tmp/pin",
+        "install -d /run/secrets; install -m 444 /dev/null /run/secrets/zulip-enrollment-key",
+        "keys=/etc/ssh/authorized_keys.d/zulip-enroll; "
+        "sed -E 's/(ssh-ed25519) .*/\\1 /' $keys | head -n 1 | tr -d '\\n' >/tmp/authorized; "
+        "cut -d ' ' -f 2- /tmp/issuer-test.pub >>/tmp/authorized; mount --bind /tmp/authorized $keys",
+    )
+    ssh = "ssh -o BatchMode=yes -o UserKnownHostsFile=/tmp/pin -o IdentitiesOnly=yes"
+    dest = "zulip-enroll@localhost"
+    enrolled = ssh + " -i /tmp/issuer-test"
+    def refusal(command, reason):
+        status, out = enrollment.execute(command + " 2>&1")
+        assert status != 0 and reason in out, (status, out)
+    refusal(f"echo '{{}}' | {enrolled} {dest}", "Expected a name and session capability")
+    refusal(f"{enrolled} {dest} 'touch /tmp/shell-ran'", "stdin only")
+    enrollment.fail("test -e /tmp/shell-ran")
+    refusal(f"{ssh} -i /tmp/other {dest} true", "Permission denied")
+    refusal(f"{enrolled} -W localhost:22 {dest} </dev/null", "administratively prohibited")
     machine.wait_for_unit("NetworkManager.service")
     machine.wait_for_unit("sshd.service")
     machine.wait_for_unit("control-port.service")

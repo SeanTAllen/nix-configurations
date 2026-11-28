@@ -67,6 +67,14 @@ in
       "pony-zulip" "pony-zulip/compose.yaml" "pony-zulip/compose.override.yaml" "pony-zulip/funnel.yaml"
     ]);
     tools = map (p: p.drvPath) [ pkgs.docker-compose pkgs.age ];
+    enrollment = lib.fileset.toSource {
+      root = ../..;
+      fileset = lib.fileset.unions [
+        ../../hosts/pony-services/zulip/enrollment/bootstrap.py
+        ../../hosts/pony-services/zulip/enrollment/broker.py
+        ../../tests/check-zulip-enrollment.py
+      ];
+    };
     runner = fileHash ../../tests/test-zulip-compose.sh;
     recipients = fileHash ../../.sops.yaml;
     ciphertext = fileHash server.sops.secrets.zulip-compose-env.sopsFile;
