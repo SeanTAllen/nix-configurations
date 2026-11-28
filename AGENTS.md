@@ -6,6 +6,8 @@ Development work does not happen on the host. It happens in Incus containers who
 
 ## Commands
 
+If a VM test or the graphical Brave migration test gains an input, update its path filters in `.github/workflows/ci.yml` so changes to that input run the test.
+
 Run all three evaluations before proposing any change. They catch wrong option names and missing unfree entries without building anything. Flakes only see files git tracks, so `git add` a new file first or Nix reports it missing.
 
 ```
