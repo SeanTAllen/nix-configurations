@@ -31,11 +31,14 @@ services:
     environment:
       SETTING_ZULIP_ADMINISTRATOR: owner@example.com
       SETTING_EMAIL_BACKEND: django.core.mail.backends.dummy.EmailBackend
+      SETTING_ZULIP_SERVICES_URL: http://127.0.0.1:1
 YAML
 cat > "$work/recover.yaml" <<'YAML'
 services:
   zulip:
     ports: !reset []
+    environment:
+      SETTING_ZULIP_SERVICES_URL: http://127.0.0.1:1
 networks:
   default:
     internal: true
@@ -47,11 +50,14 @@ jq -e '
    [["127.0.0.1", "8080", 80, "tcp"]]) and
   (all(.services[]; .build == null and (.image | test("@sha256:[a-f0-9]{64}$")))) and
   (.services.zulip.environment.TRUST_GATEWAY_IP == "True") and
+  (.services.zulip.environment.SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS == "True") and
+  (.services.zulip.environment.SETTING_ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS == "False") and
   (.services.zulip.environment.SETTING_EXTERNAL_HOST == "zulip.elephant-moth.ts.net")
 ' "$work/deployment.json" >/dev/null
 for fixture in source_stack recovery; do
   "$fixture" config --format json | jq -e '
     .name as $project |
+    (.services.zulip.environment.SETTING_ZULIP_SERVICES_URL == "http://127.0.0.1:1") and
     all((.volumes + .networks) | to_entries[];
         .value.name == ($project + "_" + .key) and (.value.external != true)) and
     all(.services[]; .container_name == null and .network_mode == null and
@@ -85,6 +91,12 @@ request() {
     "http://$address$1" "${@:2}"
 }
 manage=/home/zulip/deployments/current/manage.py
+source_stack exec -T -u zulip zulip "$manage" shell -c '
+from django.conf import settings
+assert settings.ZULIP_SERVICE_PUSH_NOTIFICATIONS is True, settings.ZULIP_SERVICE_PUSH_NOTIFICATIONS
+assert settings.ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS is False, settings.ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS
+assert settings.ZULIP_SERVICES_URL == "http://127.0.0.1:1", settings.ZULIP_SERVICES_URL
+'
 source_stack exec -T -u zulip zulip "$manage" create_realm 'Recovery fixture' "$email" 'Fixture Owner' --password "$password"
 request /api/v1/server_settings |
   jq -e --arg url "https://$host" '.realm_url == $url and .realm_name == "Recovery fixture"' >/dev/null
