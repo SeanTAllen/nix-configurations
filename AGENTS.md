@@ -6,7 +6,7 @@ Development work on `dolly` happens in Incus containers whose images are defined
 
 ## Commands
 
-If a VM test or the graphical Brave migration test gains an input, update its path filters in `.github/workflows/ci.yml` so changes to that input run the test.
+If a VM test, the graphical Brave migration test, or the Zulip Compose test gains an input, update its path filters in `.github/workflows/ci.yml` so changes to that input run the test.
 
 Run each evaluation below before proposing any change. They catch wrong option names and missing unfree entries without building anything. Flakes only see files git tracks, so `git add` a new file first or Nix reports it missing.
 
@@ -47,7 +47,7 @@ Check the niri config with `niri validate -c home/niri/config.kdl`. Where niri i
 
 ## Conventions
 
-- Keep plaintext secrets out of Nix files. Every user on the machine can read `/nix/store`. Have Sean enter new values in `sops secrets/secrets.yaml` using the recipients in `.sops.yaml`. Declare each secret with sops-nix and refer to its runtime path.
+- Keep plaintext secrets out of Nix files. Every user on the machine can read `/nix/store`. Have Sean enter new values with sops. Use the recipient rule for each host in `.sops.yaml`. Dolly uses `secrets/secrets.yaml`. The Zulip server on pony-services uses `secrets/pony-services/zulip.yaml`. Declare each secret with sops-nix and refer to its runtime path.
 - The pre-commit hook in `.githooks/` runs gitleaks. Each clone needs `git config core.hooksPath .githooks`, and gitleaks installed.
 
 ## Traps

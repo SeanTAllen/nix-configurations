@@ -3,7 +3,7 @@
 NixOS configurations for my machines.
 
 - [dolly](hosts/x1e/README.md) — ThinkPad X1 Extreme Gen 3. niri with Dux, Incus for development environments.
-- [pony-services](hosts/pony-services/) — System76 Galago Pro (galp3), a headless host for private services.
+- [pony-services](hosts/pony-services/zulip/README.md) — System76 Galago Pro (galp3), a headless host for private services.
 
 ## Existing dotfiles
 

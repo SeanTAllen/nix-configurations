@@ -20,7 +20,7 @@ in
     restartUnits = [ "pony-zulip.service" ];
   };
 
-  environment.systemPackages = [ compose ];
+  environment.systemPackages = [ compose pkgs.age ];
   environment.etc."pony-zulip/compose.yaml".source = upstream;
   environment.etc."pony-zulip/compose.override.yaml".source = ./compose.override.yaml;
 
