@@ -113,4 +113,7 @@ jobs:
         if: matrix.test == 'brave-migration'
         env:
           BRAVE_MIGRATION_GUI: '1'
-        run: nix shell "$PACKAGES.brave" "$PACKAGES.age" "$PACKAGES.python3" -c python3 scripts/brave-migration/tests/transfer.py
+        run: |
+          dbus_config=$(nix build --no-link --print-out-paths "$PACKAGES.makeDBusConf")
+          sudo install -D -m 644 "$dbus_config/session.conf" /etc/dbus-1/session.conf
+          nix shell "$PACKAGES.brave" "$PACKAGES.age" "$PACKAGES.python3" -c python3 scripts/brave-migration/tests/transfer.py
