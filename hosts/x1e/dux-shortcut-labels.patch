@@ -1,0 +1,13 @@
+--- a/quickshell/Modals/KeybindsContent.qml
++++ b/quickshell/Modals/KeybindsContent.qml
+@@ -117,3 +117,9 @@
+                                 DKeycap {
+-                                    text: modelData
++                                    text: {
++                                        if (modelData === "⌘")
++                                            return "Left Alt";
++                                        if (modelData === "⌥")
++                                            return "Left Win";
++                                        return modelData;
++                                    }
+                                     textColor: Theme.primary
