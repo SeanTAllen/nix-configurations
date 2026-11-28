@@ -21,6 +21,8 @@ services:
     environment:
       SETTING_EXTERNAL_HOST: zulip.elephant-moth.ts.net
       SETTING_ZULIP_ADMINISTRATOR: cold.cliff3882@seantallen.com
+      SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS: "True"
+      SETTING_ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS: "False"
       TRUST_GATEWAY_IP: "True"
 
 secrets:

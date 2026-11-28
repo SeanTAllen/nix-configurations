@@ -1,6 +1,6 @@
 # Zulip on pony-services
 
-Connect to the tailnet and open https://zulip.elephant-moth.ts.net. Tailscale Serve forwards requests to `127.0.0.1:8080`. Zulip has no SMTP delivery or mobile push notifications. Email invitations and password-reset emails will not arrive.
+Connect to the tailnet and open https://zulip.elephant-moth.ts.net. Tailscale Serve forwards requests to `127.0.0.1:8080`. Zulip has no SMTP delivery. Email invitations and password-reset emails will not arrive.
 
 ## Create the organization
 
@@ -13,6 +13,29 @@ sudo pony-zulip-compose exec -u zulip zulip \
 ```
 
 Anyone who can reach the server and has this single-use link can create the organization. Open it yourself on a tailnet device and finish registering the first owner. The command-line link skips email confirmation. Ordinary invite links still require email confirmation when signing up with a password.
+
+## Set up mobile push notifications
+
+As an organization owner, check the number of active human accounts under **Organization settings → Users**. Zulip includes mobile push for organizations with up to ten users on its free self-hosted plan. For larger organizations, push requires an approved Community plan or a paid plan. This deployment uses the free option. If Pony Development has more than ten users, check Community plan eligibility and stop here if it is ineligible. [Zulip plans](https://zulip.com/plans/#self-hosted)
+
+After activating the NixOS configuration, run this command once in an interactive terminal on `pony-services` to register the server with Zulip's Mobile Push Notification Service. The server connects to Zulip over outbound HTTPS.
+
+```sh
+sudo pony-zulip-compose exec -u zulip zulip \
+  /home/zulip/deployments/current/manage.py register_server
+```
+
+Review the hostname, confirm that you monitor the displayed administrator email address, and read the terms before accepting. This deployment disables optional usage statistics. The service still receives basic organization metadata. If registration fails, use the command's error to diagnose it before retrying. [Zulip registration guide](https://zulip.readthedocs.io/en/stable/production/mobile-push-notifications.html#signing-up)
+
+If Pony Development has more than ten users, apply for the free Community plan after registering the server. Wait for approval and confirm the plan is active before setting up phones. [Zulip plan management](https://zulip.readthedocs.io/en/stable/production/mobile-push-notifications.html#plan-management)
+
+Install or update to the current Zulip mobile app to receive end-to-end encrypted push notifications. An organization owner can also [require encrypted notifications for all users](https://zulip.com/help/mobile-notifications#require-end-to-end-encryption-for-mobile-push-notifications).
+
+Connect your phone to the tailnet and sign in to `https://zulip.elephant-moth.ts.net` in the Zulip app. If you signed in before registration, log out and sign in again. Allow notifications for Zulip in the phone's settings.
+
+In the web or desktop app, open **Personal settings → Notifications**. In the **Mobile** column, enable **DMs, mentions, and alerts**. If you want phone notifications while using Zulip on the desktop, also enable **Send mobile notifications even if I’m online**. [Zulip mobile notification settings](https://zulip.com/help/mobile-notifications)
+
+Put the phone app in the background. If you left notifications while online disabled, close your web and desktop Zulip sessions. Ask another user to send you a direct message and then @mention you personally in a channel you subscribe to. Confirm that both appear as notifications on the phone.
 
 ## Configuration and credentials
 
