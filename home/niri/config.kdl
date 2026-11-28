@@ -40,7 +40,7 @@ hotkey-overlay {
 spawn-at-startup "niriusd"
 
 binds {
-    Mod+Shift+Slash { show-hotkey-overlay; }
+    Mod+Shift+Slash { spawn "dms" "ipc" "call" "keybinds" "open" "niri"; }
 
     // Dux
     XF86Search { spawn "dms" "ipc" "spotlight" "toggle"; }
