@@ -1,0 +1,123 @@
+name: CI
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  DOLLY: .#nixosConfigurations.dolly.config
+  PACKAGES: .#nixosConfigurations.dolly.pkgs
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  check:
+    name: Configuration and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      integration: ${{ steps.select.outputs.integration }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Lint GitHub Actions workflows
+        run: nix shell "$PACKAGES.actionlint" "$PACKAGES.shellcheck" -c actionlint
+      - name: Evaluate Dolly, travel and VM configurations
+        run: |
+          for attribute in system.build.toplevel specialisation.travel.configuration.system.build.toplevel virtualisation.vmVariant.system.build.vm; do
+            nix eval --raw "$DOLLY.$attribute.drvPath"
+            echo
+          done
+      - name: Validate desktop configuration
+        run: |
+          nix shell "$PACKAGES.niri" -c niri validate -c home/niri/config.kdl
+          nix shell "$PACKAGES.ghostty" -c ghostty +validate-config --config-file="$PWD/home/ghostty/config"
+          builtin=$(nix build --no-link --print-out-paths "$DOLLY.environment.etc.\"keyd/builtin.conf\".source")
+          default=$(nix build --no-link --print-out-paths "$DOLLY.environment.etc.\"keyd/default.conf\".source")
+          nix shell "$PACKAGES.keyd" -c keyd check "$builtin" "$default"
+      - name: Run shell tests
+        run: |
+          nix shell "$PACKAGES.coreutils" "$PACKAGES.jq" "$PACKAGES.json-glib" "$PACKAGES.moreutils" -c bash -e <<'SH'
+          for test in tests/test-{adopt-home-files,copy-screen-text,dolly-appearance,intertouch,main-bar,niri-windows}.sh; do
+            echo "Running $test"
+            bash "$test"
+          done
+          SH
+      - name: Run Python and Brave transfer tests
+        run: |
+          nix shell --impure --expr '
+            let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.dolly.pkgs;
+            in pkgs.python3.withPackages (ps: [ ps.pydantic-core ])
+          ' -c python3 -m unittest discover -s tests
+          nix shell "$PACKAGES.age" "$PACKAGES.python3" -c bash -e <<'SH'
+          python3 -m unittest discover -s scripts/brave-migration/tests
+          python3 scripts/brave-migration/tests/transfer.py
+          SH
+      - name: Select integration tests
+        id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changes=$(mktemp)
+          git diff --no-renames --name-only -z "$BASE...$HEAD" > "$changes"
+          python3 - "$changes" >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import os
+          import sys
+          from fnmatch import fnmatchcase
+          from pathlib import Path
+
+          paths = os.fsdecode(Path(sys.argv[1]).read_bytes()).split('\0')
+          shared = ['.github/workflows/ci.yml', 'flake.nix', 'flake.lock', 'hosts/*.nix']
+          vm = [*shared, 'modules/*.nix']
+          inputs = {
+              'host-ssh': [*vm, 'modules/home-ssh.py', 'tests/*host-ssh*'],
+              'zulip-secrets': [*vm, 'modules/adopt-home-files.sh', 'scripts/incus-setup.sh',
+                               'home/sean.nix', 'secrets/*', '.sops.yaml', 'tests/*zulip-secrets*'],
+              'brave-migration': [*shared, 'modules/apps.nix', 'scripts/brave-migration/*'],
+          }
+          jobs = [job for job, patterns in inputs.items()
+                  if any(fnmatchcase(path, pattern) for path in paths for pattern in patterns)]
+          print('integration=' + json.dumps(jobs))
+          PY
+
+  integration:
+    needs: check
+    if: needs.check.outputs.integration != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        test: ${{ fromJSON(needs.check.outputs.integration) }}
+    name: ${{ matrix.test }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Run NixOS VM test
+        if: matrix.test != 'brave-migration'
+        env:
+          TEST: ${{ matrix.test }}
+        run: bash "tests/test-$TEST.sh"
+      - name: Migrate disposable Brave profiles
+        if: matrix.test == 'brave-migration'
+        env:
+          BRAVE_MIGRATION_GUI: '1'
+        run: |
+          dbus_config=$(nix build --no-link --print-out-paths "$PACKAGES.makeDBusConf")
+          sudo install -D -m 644 "$dbus_config/session.conf" /etc/dbus-1/session.conf
+          brave=$(nix build --no-link --print-out-paths "$PACKAGES.brave")
+          profile="$brave/opt/brave.com/brave/apparmor.d/brave-browser-stable"
+          sed "s| /opt/brave.com/brave/brave | $brave/opt/brave.com/brave/brave |" "$profile" > "$RUNNER_TEMP/brave-browser-stable"
+          sudo apparmor_parser -r "$RUNNER_TEMP/brave-browser-stable"
+          nix shell "$PACKAGES.brave" "$PACKAGES.age" "$PACKAGES.python3" -c python3 scripts/brave-migration/tests/transfer.py
