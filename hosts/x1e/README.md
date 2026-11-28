@@ -1,0 +1,28 @@
+# Dolly
+
+## Zulip credentials
+
+Home Manager links `~/.zuliprc` and `~/.zuliprc-seans-agent-bot` to the decrypted credentials. If either path already holds a different file or link, activation stops. Move the conflicting file or link before retrying.
+
+## Find a Brave tab
+
+In Brave, install [TabCtl](https://chromewebstore.google.com/detail/tabctl/baomblllgemcgbignhpbipgiofmjdhpn) only in the `Sean` profile. Other applications running as `sean` can use `tabctl` to read and control tabs in that profile.
+
+Press the Windows key to open Dux. Type `@` followed by part of the tab’s title or URL, for example `@github`. Choose the result and press Enter. If the Brave window stays in the background, the tab is already selected. Open Dux again and type `!` to choose its window.
+
+## Open container links in Brave
+
+Applications that use `BROWSER` open HTTP and HTTPS links from `pony-dolly` in Dolly’s `Pony` Brave profile and links from `antithesis-dolly` in `Antithesis`. Create those profiles in Brave if they are missing. Use those exact names.
+
+On Dolly, run `sudo nixos-rebuild switch --flake .#dolly` from the repository root, then log out of niri and back in. On a fresh Incus installation, build and import both images. The build commands are at the top of the [arch-daily](https://github.com/SeanTAllen/wsl-environments/blob/main/arch-daily-feb2025/incus.yaml) and [arch-antithesis](https://github.com/SeanTAllen/wsl-environments/blob/main/arch-antithesis-jan2026/incus.yaml) image definitions. Then run `sh scripts/incus-setup.sh` from the root of this repository. The script attaches the matching Incus profiles when it creates the containers.
+
+For existing containers, run each command once on Dolly. Skip it if the container already has that profile.
+
+```sh
+incus profile add pony-dolly pony-browser
+incus profile add antithesis-dolly antithesis-browser
+```
+
+Install the helper in the existing containers using the [wsl-environments instructions](https://github.com/SeanTAllen/wsl-environments/blob/main/incus/README.md).
+
+Open a fresh fish shell as `sean` in each container and run `$BROWSER https://example.org`. Check that the page opens in the corresponding Brave profile on Dolly. If a CLI listens for a sign-in callback on the container’s localhost, that listener is reachable only inside the container. Brave resolves `localhost` on Dolly.
