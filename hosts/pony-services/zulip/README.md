@@ -34,8 +34,7 @@ archive="zulip-$(date -u +%Y%m%dT%H%M%SZ).tar.gz.age"
 sudo pony-zulip-compose exec -T zulip /sbin/entrypoint.sh app:backup
 sudo pony-zulip-compose exec -T zulip tar czf - -C /data . |
   age -r "$RECOVERY_RECIPIENT" -o "$backup_dir/$archive"
-cp -L /etc/pony-zulip/{compose.yaml,compose.override.yaml} "$backup_dir/"
-cp /etc/nixos/secrets/pony-services/zulip.yaml "$backup_dir/"
+cp -L /etc/pony-zulip/{compose.yaml,compose.override.yaml,zulip.yaml} "$backup_dir/"
 scp -r "$backup_dir" "$BACKUP_DESTINATION"
 ```
 
@@ -43,7 +42,7 @@ The archive includes the new PostgreSQL dump under `/data/backups/`, uploads and
 
 ## Rehearse a restore
 
-Use a trusted disposable Linux VM with Docker Compose, age, sops and jq. Give it the copied Compose files, archive and matching encrypted SOPS file. Use a private root Bash session in the directory containing the Compose files. Point `ARCHIVE` and `SOPS_FILE` at the corresponding files. Make the recovery identity available securely, set `RECOVERY_IDENTITY` to its path and configure SOPS to read it. If the identity is a native age identity file, set `SOPS_AGE_KEY_FILE="$RECOVERY_IDENTITY"` and export it.
+Use a trusted disposable Linux VM with Docker Compose, age, sops and jq. Give it the copied Compose files, archive and matching encrypted SOPS file. Compare the copied Compose files and encrypted SOPS file against the outputs of the trusted deployment revision before using them. Use a private root Bash session in the directory containing the verified Compose files. Point `ARCHIVE` and `SOPS_FILE` at the corresponding files. Make the recovery identity available securely, set `RECOVERY_IDENTITY` to its path and configure SOPS to read it. If the identity is a native age identity file, set `SOPS_AGE_KEY_FILE="$RECOVERY_IDENTITY"` and export it.
 
 The following commands create a fresh Compose project with its own volumes and internal network. The restored Zulip publishes no host ports. The decrypted environment exists under `/run` for the duration of the rehearsal.
 
@@ -87,13 +86,23 @@ Confirm the expected organization appears. Check a message from before the backu
 
 Use a replacement host with fresh Docker volumes. Restore the matching NixOS configuration and make sure sops-nix can decrypt the saved secrets there. If the replacement has a new host identity, add its public recipient to the host's SOPS rule and re-encrypt the saved secrets using the recovery identity.
 
-Keep clients disconnected during recovery. Stop `pony-zulip.service` and confirm you are on the replacement host. Extract the archive into the fresh application volume and supply the saved dump basename.
+On the recovery workstation, get the replacement's SSH host public key over a verified SSH connection. Re-encrypt the archive for that key and copy the resulting ciphertext to the replacement. Set `REPLACEMENT` to the SSH destination and `ARCHIVE` to the original encrypted archive.
+
+```bash
+set -euo pipefail
+ssh "${REPLACEMENT:?}" cat /etc/ssh/ssh_host_ed25519_key.pub > replacement.pub
+age -d -i "${RECOVERY_IDENTITY:?}" "${ARCHIVE:?}" |
+  age -R replacement.pub -o zulip-recovery.tar.gz.age
+scp zulip-recovery.tar.gz.age "$REPLACEMENT:"
+```
+
+On the replacement, keep clients disconnected during recovery. Stop `pony-zulip.service` and confirm you are on the replacement host. Extract the archive into the fresh application volume and supply the saved dump basename.
 
 ```bash
 set -euo pipefail
 sudo systemctl stop pony-zulip.service
 sudo -v
-age -d -i "${RECOVERY_IDENTITY:?}" "${ARCHIVE:?}" |
+sudo age -d -i /etc/ssh/ssh_host_ed25519_key ~/zulip-recovery.tar.gz.age |
   sudo pony-zulip-compose run --rm --no-deps -T --entrypoint tar zulip xzf - -C /data
 sudo pony-zulip-compose run --rm -T zulip app:restore "${DUMP:?}"
 sudo systemctl start pony-zulip.service

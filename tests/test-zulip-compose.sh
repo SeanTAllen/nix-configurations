@@ -6,6 +6,7 @@ compose=${1:?expected the docker-compose executable}
 upstream=${2:?expected the upstream Compose file}
 override=${3:?expected the pony-services override}
 work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
 project="pony-zulip-ci-$(cat /proc/sys/kernel/random/uuid)"
 email=owner@example.com
 password="dummy-$project"

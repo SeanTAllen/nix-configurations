@@ -21,6 +21,7 @@ in
   };
 
   environment.systemPackages = [ compose pkgs.age ];
+  environment.etc."pony-zulip/zulip.yaml".source = config.sops.secrets.zulip-compose-env.sopsFile;
   environment.etc."pony-zulip/compose.yaml".source = upstream;
   environment.etc."pony-zulip/compose.override.yaml".source = ./compose.override.yaml;
 
