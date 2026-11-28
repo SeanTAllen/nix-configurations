@@ -100,4 +100,10 @@ sudo systemctl start pony-zulip.service
 sudo pony-zulip-compose ps
 ```
 
-Restore the host's Tailscale Serve route and HTTPS name. Sign in with an existing account, open a message from before the backup and download its attachment before reopening access.
+Assign the replacement the `tag:pony-services` tag. Advertise the existing `svc:zulip` service from the replacement, then approve the new host under **Services → zulip** in the Tailscale admin console.
+
+```sh
+sudo tailscale serve --service=svc:zulip --https=443 http://127.0.0.1:8080
+```
+
+From another tailnet device, check that `https://zulip.elephant-moth.ts.net/api/v1/server_settings` returns a successful response with the expected realm URL. Sign in with an existing account, open a message from before the backup and download its attachment before reopening access.
