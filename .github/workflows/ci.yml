@@ -35,6 +35,12 @@ jobs:
             nix eval --raw "$DOLLY.$attribute.drvPath"
             echo
           done
+      - name: Evaluate pony-services
+        run: |
+          host=.#nixosConfigurations.pony-services.config
+          nix eval --raw "$host.system.build.toplevel.drvPath"
+          keys=$(nix build --no-link --print-out-paths "$host.environment.etc.\"ssh/authorized_keys.d/sean\".source")
+          diff <(ssh-keygen -lf hosts/pony-services/authorized_keys) <(ssh-keygen -lf "$keys")
       - name: Validate desktop configuration
         run: |
           nix shell "$PACKAGES.niri" -c niri validate -c home/niri/config.kdl

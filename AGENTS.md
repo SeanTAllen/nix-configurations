@@ -2,18 +2,19 @@
 
 `home/niri/config.kdl` and `home/ghostty/config` are plain config files that Home Manager installs as they are. Edit them directly; they are not generated from Nix options.
 
-Development work does not happen on the host. It happens in Incus containers whose images are defined in the separate `wsl-environments` repo, and `scripts/incus-setup.sh` creates them. This repo does not manage what is inside a container.
+Development work on `dolly` happens in Incus containers whose images are defined in the separate `wsl-environments` repo, and `scripts/incus-setup.sh` creates them. This repo does not manage what is inside a container.
 
 ## Commands
 
 If a VM test or the graphical Brave migration test gains an input, update its path filters in `.github/workflows/ci.yml` so changes to that input run the test.
 
-Run all three evaluations before proposing any change. They catch wrong option names and missing unfree entries without building anything. Flakes only see files git tracks, so `git add` a new file first or Nix reports it missing.
+Run each evaluation below before proposing any change. They catch wrong option names and missing unfree entries without building anything. Flakes only see files git tracks, so `git add` a new file first or Nix reports it missing.
 
 ```
 nix eval --raw .#nixosConfigurations.dolly.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.specialisation.travel.configuration.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.virtualisation.vmVariant.system.build.vm.drvPath
+nix eval --raw .#nixosConfigurations.pony-services.config.system.build.toplevel.drvPath
 ```
 
 On a machine without Nix, run each in Docker:

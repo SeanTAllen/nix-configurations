@@ -30,7 +30,7 @@ in
       PermitRootLogin = "no";
     };
   };
-  users.users.sean.openssh.authorizedKeys.keys = [
+  users.users.sean.openssh.authorizedKeys.keys = lib.mkDefault [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB2E+pWZ2/serxuN42LtQOcOjTs3htWP3+Whs3gPYfno sean@seantallen.com"
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcBg9T9Z68mRF57xGDQ/L0KG830Lu/kNjJFgJAojXn0 sean@pony-dolly"
   ];
@@ -44,7 +44,7 @@ in
         jump home
         drop
       }
-      # Filter SSH separately because the NixOS firewall trusts the Incus bridge.
+      # Filter SSH separately because Dolly trusts the Incus bridge.
       chain input {
         type filter hook input priority filter - 5; policy accept;
         tcp dport { ${ports} } jump ssh
