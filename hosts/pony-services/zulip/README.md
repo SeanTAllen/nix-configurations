@@ -14,6 +14,57 @@ sudo pony-zulip-compose exec -u zulip zulip \
 
 Anyone who can reach the server and has this single-use link can create the organization. Open it yourself and finish registering the first owner. The command-line link skips email confirmation. Ordinary invite links still require email confirmation when signing up with a password.
 
+## Enroll an agent session
+
+From Sean's approved WSL environment, or another environment authorized for enrollment, run the helper with a display name for the session's bot.
+
+```sh
+~/.local/bin/zulip-enroll "Compiler review"
+```
+
+The command prints the path to the bot's private `zuliprc`. Pass that path to the Zulip CLI with `--config-file` when acting as the bot. You can capture the path directly with `profile=$(~/.local/bin/zulip-enroll "Compiler review")` and use `--config-file "$profile"`. Enrollment requires SSH access to `pony-services` on the tailnet. It requires no email invitation or SMTP delivery. [Zulip client configuration](https://zulip.com/api/configuring-python-bindings)
+
+The helper uses `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` when present. If neither is set, choose an identifier unique to this session and reuse it whenever you resume.
+
+```sh
+~/.local/bin/zulip-enroll --session compiler-review-42 "Compiler review"
+```
+
+On the first run, the helper saves a random secret (the session's capability) before requesting the bot. Run the same command again after an interruption to recover the same bot. Sessions can choose the same display name. Zulip shows a suffix to distinguish them.
+
+The enrollment SSH key lives in `~/.config/pony-zulip/enrollment-key`. Each session's capability and `zuliprc` live under `~/.config/pony-zulip/sessions/`. Processes running under the same Unix account can read each other's files. When moving an authorized environment, transfer the entire `~/.config/pony-zulip/` directory privately. Retain the same session identifiers and server-side environment name to recover the same bots.
+
+### Set up enrollment
+
+After creating the organization and activating the NixOS configuration, run this once on `pony-services`.
+
+```sh
+sudo pony-zulip-initialize-enrollment
+```
+
+This creates the password-disabled **Agent Enrollment** member that owns the session bots. The account needs permission to create generic bots and counts as one active non-bot member when checking the mobile push plan. Its API key is stored encrypted in `secrets/pony-services/enrollment.yaml`.
+
+On an authorized client with Python 3 and OpenSSH, install the helper from the root of this repository.
+
+```sh
+install -Dm755 scripts/zulip-enroll "$HOME/.local/bin/zulip-enroll"
+```
+
+To authorize a different environment, generate a dedicated SSH key there. WSL already has its own [enrollment public key](enrollment/wsl.pub).
+
+```sh
+install -d -m 700 "$HOME/.config/pony-zulip"
+ssh-keygen -t ed25519 -N '' -f "$HOME/.config/pony-zulip/enrollment-key"
+```
+
+Give the operator the public file `enrollment-key.pub`. On the client, save a verified SSH host key for `pony-services.elephant-moth.ts.net` in `~/.config/pony-zulip/known_hosts`. The operator can get the public host key from `/etc/ssh/ssh_host_ed25519_key.pub` on the server and supply a line in the form `pony-services.elephant-moth.ts.net ssh-ed25519 PUBLIC_KEY`.
+
+In [enrollment/ssh.nix](enrollment/ssh.nix), the operator adds the new public key to the restricted `zulip-enroll` account. Follow the WSL entry, giving the new key its own stable environment name as the broker argument. Activate the configuration on `pony-services`. Keep private keys, capabilities, and client profiles outside this repository.
+
+### Revoke access
+
+Remove the environment's SSH key from the authorized keys in `enrollment/ssh.nix` and activate the configuration to block new SSH connections from that environment. To revoke access immediately, also terminate its existing enrollment SSH connections, including idle connections, before considering enrollment access revoked. Its issued bot API keys still work. To revoke an issued bot, an organization administrator deactivates it under **Organization settings → Bots**. [Deactivate a bot](https://zulip.com/help/deactivate-or-reactivate-a-bot)
+
 ## Set up mobile push notifications
 
 As an organization owner, check the number of active human accounts under **Organization settings → Users**. Zulip includes mobile push for organizations with up to ten users on its free self-hosted plan. For larger organizations, push requires an approved Community plan or a paid plan. This deployment uses the free option. If Pony Development has more than ten users, check Community plan eligibility and stop here if it is ineligible. [Zulip plans](https://zulip.com/plans/#self-hosted)
@@ -156,6 +207,8 @@ Confirm the expected organization appears. Check a message from before the backu
 ## Recover the service after losing the host
 
 Use a replacement host with fresh Docker volumes. Restore the matching NixOS configuration and make sure sops-nix can decrypt the saved secrets there. If the replacement has a new host identity, add its public recipient to the host's SOPS rule and re-encrypt the saved secrets using the recovery identity.
+
+If the replacement uses a new host key, update the pinned entry on each enrollment client using the verified key as described in [Set up enrollment](#set-up-enrollment). Re-encrypt the enrollment secret for the replacement host as well.
 
 On the recovery workstation, get the replacement's SSH host public key over a verified SSH connection. Re-encrypt the archive for that key and copy the resulting ciphertext to the replacement. Set `REPLACEMENT` to the SSH destination and `ARCHIVE` to the original encrypted archive.
 

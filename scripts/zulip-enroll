@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+import argparse
+import configparser
+import fcntl
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+
+HOST = "zulip.elephant-moth.ts.net"
+
+
+def write_private(path, contents):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(contents)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Enroll this agent session in Pony Development.")
+    parser.add_argument("name", help="bot display name")
+    parser.add_argument("--session", help="stable session identifier when running outside Codex or Claude Code")
+    args = parser.parse_args()
+    if args.session:
+        session = "explicit:" + args.session
+    elif os.environ.get("CODEX_THREAD_ID"):
+        session = "codex:" + os.environ["CODEX_THREAD_ID"]
+    elif os.environ.get("CLAUDE_CODE_SESSION_ID"):
+        session = "claude:" + os.environ["CLAUDE_CODE_SESSION_ID"]
+    else:
+        parser.error("pass --session with an identifier you can reuse on resume")
+    os.umask(0o077)
+    prefix = Path.home() / ".config/pony-zulip"
+    state = prefix / "sessions" / hashlib.sha256(session.encode()).hexdigest()
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (state / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        capfile = state / "capability"
+        if not capfile.exists():
+            write_private(capfile, secrets.token_hex(32))
+        capability = capfile.read_text()
+        if not re.fullmatch("[0-9a-f]{64}", capability):
+            sys.exit("Invalid saved capability. Restore the original session file.")
+        request = json.dumps({"name": args.name, "capability": capability}).encode()
+        cmd = ["ssh", "-F", "/dev/null", "-T", "-o", "BatchMode=yes",
+               "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+               "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
+               "-o", "GlobalKnownHostsFile=/dev/null",
+               "-o", "UserKnownHostsFile=~/.config/pony-zulip/known_hosts",
+               "-o", "IdentityFile=~/.config/pony-zulip/enrollment-key",
+               "zulip-enroll@pony-services.elephant-moth.ts.net"]
+        result = subprocess.run(cmd, input=request, stdout=subprocess.PIPE, timeout=60, check=True)
+        data = json.loads(result.stdout)
+        if (data["site"] != "https://" + HOST or not re.fullmatch(
+                r"agent-[0-9a-f]{40}-bot@" + re.escape(HOST), data["email"])
+                or not re.fullmatch(r"[a-zA-Z0-9]{32}", data["key"])):
+            sys.exit("Server returned an invalid bot profile.")
+        cfg = configparser.ConfigParser(interpolation=None)
+        cfg["api"] = {key: data[key] for key in ("site", "email", "key")}
+        out = io.StringIO()
+        cfg.write(out, space_around_delimiters=False)
+        target = state / "zuliprc"
+        write_private(target, out.getvalue())
+        print(target)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+        sys.exit("Enrollment failed. Run the same command again after checking the SSH connection.")

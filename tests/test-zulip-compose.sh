@@ -154,6 +154,17 @@ assert settings.ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS is False, settings.ZULIP_S
 assert settings.ZULIP_SERVICES_URL == "http://127.0.0.1:1", settings.ZULIP_SERVICES_URL
 '
 source_stack exec -T -u zulip zulip "$manage" create_realm 'Recovery fixture' "$email" 'Fixture Owner' --password "$password"
+enrollment=hosts/pony-services/zulip/enrollment
+openssl rand -hex 16 > "$work/issuer"
+for pass in 1 2; do
+  source_stack exec -T -u zulip zulip "$manage" shell -c "$(< "$enrollment/bootstrap.py")" < "$work/issuer"
+done
+if openssl rand -hex 16 | source_stack exec -T -u zulip zulip "$manage" shell -c "$(< "$enrollment/bootstrap.py")"; then
+  echo "Bootstrap accepted a different issuer credential" >&2
+  exit 1
+fi
+python3 tests/check-zulip-enrollment.py "${address##*:}" "$work/issuer"
+
 probe_proxy() {
   local path="/api/v1/server_settings?funnel=$1"
   source_stack exec -T zulip curl --silent --show-error --fail --noproxy '*' \
