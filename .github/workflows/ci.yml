@@ -55,10 +55,11 @@ jobs:
           nix shell --impure --expr '
             let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.dolly.pkgs;
             in pkgs.python3.withPackages (ps: [ ps.pydantic-core ])
-          ' -c bash -e -c '
-            python3 -m unittest discover -s tests
-            python3 -m unittest discover -s scripts/brave-migration/tests'
-          nix shell "$PACKAGES.age" "$PACKAGES.python3" -c python3 scripts/brave-migration/tests/transfer.py
+          ' -c python3 -m unittest discover -s tests
+          nix shell "$PACKAGES.age" "$PACKAGES.python3" -c bash -e <<'SH'
+          python3 -m unittest discover -s scripts/brave-migration/tests
+          python3 scripts/brave-migration/tests/transfer.py
+          SH
       - name: Select integration tests
         id: select
         env:
