@@ -5,6 +5,12 @@ NixOS configurations for my machines.
 - [dolly](hosts/x1e/README.md) — ThinkPad X1 Extreme Gen 3. niri with Dux, Incus for development environments.
 - [pony-services](hosts/pony-services/zulip/README.md) — System76 Galago Pro (galp3), a headless host for private services.
 
+## Nightly workflows
+
+On `pony-services`, systemd timers dispatch the `nightlies.yml` GitHub Actions workflow on `main` in five Pony repositories. `ponyc` is scheduled for 8:00 p.m. New York time. `corral`, `ponyup`, `changelog-tool`, and `cloudsmith-uploader` are scheduled for 8:15 p.m.
+
+If the host is off at the scheduled time, it skips that dispatch. If it is suspended, the timer can fire when the host resumes. If a dispatch fails, the timer makes its next attempt the following evening.
+
 ## Existing dotfiles
 
 Hosts that include `self.nixosModules.home-manager` in their `modules` list use Sean’s Home Manager configuration, including his niri and Dux settings.

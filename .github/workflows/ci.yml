@@ -88,6 +88,8 @@ jobs:
               'host-ssh': [*vm, 'modules/home-ssh.py', 'tests/*host-ssh*'],
               'zulip-secrets': [*vm, 'modules/adopt-home-files.sh', 'scripts/incus-setup.sh',
                                'home/sean.nix', 'secrets/*', '.sops.yaml', 'tests/*zulip-secrets*'],
+              'nightly-workflows': [*shared, 'hosts/pony-services/nightlies/*', '.sops.yaml',
+                                   'secrets/pony-services/nightlies.yaml', 'tests/test-nightly-workflows.py'],
               'zulip-compose': [*shared, 'hosts/pony-services/zulip/*', '.sops.yaml',
                                 'secrets/pony-services/*', 'tests/test-zulip-compose.sh'],
               'brave-migration': [*shared, 'modules/apps.nix', 'scripts/brave-migration/*'],
@@ -117,6 +119,11 @@ jobs:
         env:
           TEST: ${{ matrix.test }}
         run: bash "tests/test-$TEST.sh"
+      - name: Check nightly workflow schedules and dispatch requests
+        if: matrix.test == 'nightly-workflows'
+        run: |
+          system=$(nix build --no-link --print-out-paths .#nixosConfigurations.pony-services.config.system.build.toplevel)
+          python3 tests/test-nightly-workflows.py "$system"
       - name: Start Zulip and restore a disposable organization
         if: matrix.test == 'zulip-compose'
         env:
