@@ -64,7 +64,7 @@ in
         && secret.key == "compose_env"
         && builtins.elem "pony-zulip.service" secret.restartUnits;
     compose = etcInputs serverHost (target: builtins.elem target [
-      "pony-zulip" "pony-zulip/compose.yaml" "pony-zulip/compose.override.yaml"
+      "pony-zulip" "pony-zulip/compose.yaml" "pony-zulip/compose.override.yaml" "pony-zulip/funnel.yaml"
     ]);
     tools = map (p: p.drvPath) [ pkgs.docker-compose pkgs.age ];
     runner = fileHash ../../tests/test-zulip-compose.sh;
