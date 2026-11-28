@@ -35,6 +35,12 @@ jobs:
             nix eval --raw "$DOLLY.$attribute.drvPath"
             echo
           done
+      - name: Evaluate pony-services
+        run: |
+          host=.#nixosConfigurations.pony-services.config
+          nix eval --raw "$host.system.build.toplevel.drvPath"
+          keys=$(nix build --no-link --print-out-paths "$host.environment.etc.\"ssh/authorized_keys.d/sean\".source")
+          diff <(ssh-keygen -lf hosts/pony-services/authorized_keys) <(ssh-keygen -lf "$keys")
       - name: Validate desktop configuration
         run: |
           nix shell "$PACKAGES.niri" -c niri validate -c home/niri/config.kdl
@@ -82,6 +88,8 @@ jobs:
               'host-ssh': [*vm, 'modules/home-ssh.py', 'tests/*host-ssh*'],
               'zulip-secrets': [*vm, 'modules/adopt-home-files.sh', 'scripts/incus-setup.sh',
                                'home/sean.nix', 'secrets/*', '.sops.yaml', 'tests/*zulip-secrets*'],
+              'zulip-compose': [*shared, 'hosts/pony-services/zulip/*', '.sops.yaml',
+                                'secrets/pony-services/*', 'tests/test-zulip-compose.sh'],
               'brave-migration': [*shared, 'modules/apps.nix', 'scripts/brave-migration/*'],
           }
           jobs = [job for job, patterns in inputs.items()
@@ -105,10 +113,26 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Run NixOS VM test
-        if: matrix.test != 'brave-migration'
+        if: matrix.test == 'host-ssh' || matrix.test == 'zulip-secrets'
         env:
           TEST: ${{ matrix.test }}
         run: bash "tests/test-$TEST.sh"
+      - name: Start Zulip and restore a disposable organization
+        if: matrix.test == 'zulip-compose'
+        env:
+          HOST_CONFIG: .#nixosConfigurations.pony-services.config
+        run: |
+          system=$(nix build --no-link --print-out-paths "$HOST_CONFIG.system.build.toplevel")
+          nix eval --json "$HOST_CONFIG" --apply 'cfg:
+            let unit = cfg.systemd.services.pony-zulip;
+                secret = cfg.sops.secrets.zulip-compose-env;
+            in cfg.virtualisation.docker.enable && builtins.elem "multi-user.target" unit.wantedBy
+              && builtins.elem "docker.service" unit.requires && builtins.elem "docker.service" unit.after
+              && secret.key == "compose_env" && builtins.elem "pony-zulip.service" secret.restartUnits
+          ' | jq -e .
+          compose=$(nix build --no-link --print-out-paths "$PACKAGES.docker-compose")
+          nix shell "$PACKAGES.age" -c bash tests/test-zulip-compose.sh "$compose/bin/docker-compose" \
+            "$system/etc/pony-zulip/compose.yaml" "$system/etc/pony-zulip/compose.override.yaml"
       - name: Migrate disposable Brave profiles
         if: matrix.test == 'brave-migration'
         env:

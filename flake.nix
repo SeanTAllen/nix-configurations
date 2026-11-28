@@ -37,6 +37,14 @@
         imports = [ home-manager.nixosModules.home-manager ./modules/home-manager.nix ];
       };
 
+      nixosConfigurations.pony-services = nixpkgs.lib.nixosSystem {
+        modules = [
+          ./hosts/pony-services/configuration.nix
+          sops-nix.nixosModules.sops
+          disko.nixosModules.disko
+        ];
+      };
+
       nixosConfigurations.x1e = self.nixosConfigurations.dolly;
       nixosConfigurations.dolly = nixpkgs.lib.nixosSystem {
         modules = [
