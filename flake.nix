@@ -40,6 +40,7 @@
       nixosConfigurations.pony-services = nixpkgs.lib.nixosSystem {
         modules = [
           ./hosts/pony-services/configuration.nix
+          sops-nix.nixosModules.sops
           disko.nixosModules.disko
         ];
       };

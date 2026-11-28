@@ -1,0 +1,36 @@
+services:
+  database:
+    image: zulip/zulip-postgresql:14@sha256:e71ba8616fa42cdc1b248f51263d9290c29681cb8c1992eb9b498af0bb656b29
+  memcached:
+    image: memcached:alpine@sha256:084fb554292d1447bc2c68b80c2331b98834514f56c866bc21a61be3c2ee376d
+  rabbitmq:
+    image: rabbitmq:4.2@sha256:d15c432b200a107c9602b9aafe6499b5ac7a56d870d367b53a7922f6f04e14df
+  redis:
+    image: redis:alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+  zulip:
+    image: ghcr.io/zulip/zulip-server:13.3-0@sha256:c5b31897ce603a3b61ab577657d28c3f6e40f5b80dd1de7495f9a668ebb6ca20
+    build: !reset null
+    ports: !override
+      - "127.0.0.1:8080:80"
+    secrets: !override
+      - zulip__postgres_password
+      - zulip__memcached_password
+      - zulip__rabbitmq_password
+      - zulip__redis_password
+      - zulip__secret_key
+    environment:
+      SETTING_EXTERNAL_HOST: zulip.elephant-moth.ts.net
+      SETTING_ZULIP_ADMINISTRATOR: cold.cliff3882@seantallen.com
+      TRUST_GATEWAY_IP: "True"
+
+secrets:
+  zulip__postgres_password:
+    environment: ZULIP__POSTGRES_PASSWORD
+  zulip__memcached_password:
+    environment: ZULIP__MEMCACHED_PASSWORD
+  zulip__rabbitmq_password:
+    environment: ZULIP__RABBITMQ_PASSWORD
+  zulip__redis_password:
+    environment: ZULIP__REDIS_PASSWORD
+  zulip__secret_key:
+    environment: ZULIP__SECRET_KEY

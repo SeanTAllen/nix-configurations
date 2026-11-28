@@ -3,6 +3,7 @@
   imports = [
     ./hardware-configuration.nix
     ./disk.nix
+    ./zulip
     ../../modules/host-ssh.nix
   ];
 
