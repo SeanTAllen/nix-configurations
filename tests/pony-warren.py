@@ -1,7 +1,7 @@
 import json
 
 
-def check_warren(image: str, keys: str) -> None:
+def check_warren(image: str, fake_tailnet: str, keys: str) -> None:
     machine.wait_for_unit("incus-preseed.service")
     machine.wait_for_unit("sshd.service")
     machine.succeed("mountpoint /var/lib/incus")
@@ -37,9 +37,56 @@ def check_warren(image: str, keys: str) -> None:
     rc, message = machine.execute(f"{ssh} -i /tmp/other sean@192.0.2.1 true 2>&1")
     assert rc and "Permission denied (publickey)" in message, message
 
+    machine.succeed(
+        "printf 'restrict ' >/tmp/env.pub; cat /tmp/other.pub >>/tmp/env.pub",
+        "mount --bind /tmp/env.pub /etc/ssh/authorized_keys.d/warren-env",
+        'test "$(cat /run/secrets/pony-warren/client_secret)" = test-secret',
+    )
+    machine.fail("su -s /bin/sh warren-env -c 'cat /run/secrets/pony-warren/client_secret'")
+    manager = f"{ssh} -i /tmp/other warren-env@192.0.2.1"
+    rc, message = machine.execute(f"{manager} arbitrary 2>&1")
+    assert rc and "Use create-env SLOT" in message, message
+    rc, message = machine.execute(f"{manager} create-env other 2>&1")
+    assert rc and "Choose one of pony-warren-" in message, message
+    rc, message = machine.execute(f"{ssh} -i /tmp/operator warren-env@192.0.2.1 arbitrary 2>&1")
+    assert rc and "Permission denied (publickey)" in message, message
+    rc, message = machine.execute(f"{manager.replace('warren-env@', '-W localhost:22 warren-env@')} </dev/null 2>&1")
+    assert rc and "administratively prohibited" in message, message
+    machine.fail("su -s /bin/sh warren-env -c 'sudo -n id'")
     machine.succeed("socat TCP-LISTEN:9022,reuseaddr,fork EXEC:true </dev/null >/tmp/host-listener.log 2>&1 &")
     machine.wait_until_succeeds("nc -zw 1 127.0.0.1 9022")
     machine.succeed(f"incus image import {image} --alias fixture")
+    slot = "pony-warren-alpine-3-24"
+    machine.succeed(f"incus init fixture {slot}")
+    rc, message = machine.execute(f"{manager} create-env {slot} 2>&1")
+    assert rc and "An unmanaged instance already uses this name" in message, message
+    machine.succeed(f"incus info {slot}", f"incus delete {slot}")
+    machine.succeed(
+        f"mount --bind {fake_tailnet} /nix/store/*-pony-warren-lifecycle/tailnet.py",
+        "incus image alias create pony-dev-alpine-3.24 $(incus image list fixture -c F -f csv)",
+    )
+    rc, partial = machine.execute(f"{manager} create-env {slot} 2>&1")
+    assert rc and "Incus exec failed" in partial, partial
+    generation = next(line.split()[1] for line in partial.splitlines() if line.startswith("generation "))
+    machine.fail(f"incus exec {slot} -- sh -c 'test -f /run/pony-sshd-keys-active'")
+    created = machine.succeed(f"{manager} create-env {slot}")
+    assert f"generation {generation}\n" in created, created
+    assert "AuthorizedKeysFile /etc/ssh/pony_authorized_keys" in machine.succeed(
+        f"incus exec {slot} -- cat /run/active-sshd-config"
+    )
+    assert "address 100.64.0.9" in created and f"known_hosts {slot} ssh-ed25519 " in created, created
+    machine.succeed(
+        f"incus exec {slot} -- cat /etc/ssh/pony_authorized_keys | cmp - /etc/pony-warren/guest.keys",
+        f"incus exec {slot} -- sh -c 'echo retained > /work'",
+        f"incus stop {slot} --force",
+    )
+    assert machine.succeed(f"{manager} create-env {slot}") == created
+    assert machine.succeed(f"incus exec {slot} -- cat /work").strip() == "retained"
+    machine.succeed(f"incus stop {slot} --force", f"{manager} dispose-env {slot} {generation}",
+                    "test ! -f /run/warren-test-device")
+    machine.fail(f"incus info {slot}")
+    machine.succeed("systemctl is-enabled pony-warren-registration-cleanup.timer",
+                    "systemctl start pony-warren-registration-cleanup.service")
     guests = ("first", "second")
     addresses = {}
     namespaces = {}

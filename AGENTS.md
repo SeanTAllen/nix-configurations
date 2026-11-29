@@ -2,7 +2,7 @@
 
 `home/niri/config.kdl` and `home/ghostty/config` are plain config files that Home Manager installs as they are. Edit them directly; they are not generated from Nix options.
 
-Development work on `dolly` happens in Incus containers whose images are defined in the separate `wsl-environments` repo, and `scripts/incus-setup.sh` creates them. This repo does not manage what is inside a container.
+Development work on `dolly` happens in Incus containers whose images are defined in the separate `wsl-environments` repo, and `scripts/incus-setup.sh` creates them. Warren’s distro recipes also live in `wsl-environments`. This repo manages Warren’s guest lifecycle, operator access, and per-guest Tailscale enrollment.
 
 ## Commands
 
@@ -29,7 +29,7 @@ docker run --rm -v "$PWD":/repo -w /repo -v nix-eval-store:/nix nixos/nix:latest
 
 Run `bash tests/test-host-ssh.sh` on an x86_64 Linux Nix builder with KVM to test OpenSSH and firewall behavior in a disposable NixOS VM.
 
-Run `bash tests/test-pony-warren.sh` on an x86_64 Linux Nix builder with KVM to test Warren’s Incus storage, guest networking, and SSH access.
+Run `bash tests/test-pony-warren.sh` on an x86_64 Linux Nix builder with KVM to test Warren’s guest lifecycle, Incus storage, networking, and SSH access.
 
 Check the nightly timers and dispatch requests against a built system with `python3 tests/test-nightly-workflows.py "$(nix build --no-link --print-out-paths .#nixosConfigurations.pony-services.config.system.build.toplevel)"`.
 
