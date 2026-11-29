@@ -15,6 +15,7 @@ nix eval --raw .#nixosConfigurations.dolly.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.specialisation.travel.configuration.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.virtualisation.vmVariant.system.build.vm.drvPath
 nix eval --raw .#nixosConfigurations.pony-services.config.system.build.toplevel.drvPath
+nix eval --raw .#nixosConfigurations.pony-warren.config.system.build.toplevel.drvPath
 ```
 
 On a machine without Nix, run each in Docker:
@@ -27,6 +28,8 @@ docker run --rm -v "$PWD":/repo -w /repo -v nix-eval-store:/nix nixos/nix:latest
 ```
 
 Run `bash tests/test-host-ssh.sh` on an x86_64 Linux Nix builder with KVM to test OpenSSH and firewall behavior in a disposable NixOS VM.
+
+Run `bash tests/test-pony-warren.sh` on an x86_64 Linux Nix builder with KVM to test Warren’s Incus storage, guest networking, and SSH access.
 
 Check the nightly timers and dispatch requests against a built system with `python3 tests/test-nightly-workflows.py "$(nix build --no-link --print-out-paths .#nixosConfigurations.pony-services.config.system.build.toplevel)"`.
 

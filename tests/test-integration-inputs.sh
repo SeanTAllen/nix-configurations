@@ -72,5 +72,8 @@ cat > hosts/pony-services/fixture.nix <<'NIX'
 NIX
 expect_jobs '[]'
 
+sed -i 's/10.77.0.1/10.78.0.1/' hosts/pony-warren/incus.nix
+expect_jobs '["pony-warren"]'
+
 printf '\n' >> .github/workflows/ci.yml
-expect_jobs '["brave-migration","host-ssh","nightly-workflows","zulip-compose","zulip-secrets"]'
+expect_jobs '["brave-migration","host-ssh","nightly-workflows","pony-warren","zulip-compose","zulip-secrets"]'
