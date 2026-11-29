@@ -1,4 +1,8 @@
 creation_rules:
+  - path_regex: ^secrets/pony-warren/guest-lifecycle\.yaml$
+    age: >-
+      age1m8e4fgnj6gxzdnvw705cgx4cu062nxs0fywakpths4t0pyhekfjqx7e3pj,
+      age1m202xxsjtepdfc597frvh9wtltra8ghftfw84hlw9ej5844kyq7sdr3ngq
   - path_regex: ^secrets/pony-services/(zulip|nightlies|enrollment)\.yaml$
     age: >-
       age1m8e4fgnj6gxzdnvw705cgx4cu062nxs0fywakpths4t0pyhekfjqx7e3pj,

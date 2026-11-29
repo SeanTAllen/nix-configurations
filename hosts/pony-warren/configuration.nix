@@ -4,6 +4,7 @@
     ./hardware-configuration.nix
     ./disk.nix
     ./incus.nix
+    ./guests.nix
     ../../modules/host-ssh.nix
   ];
 

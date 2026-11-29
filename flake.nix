@@ -40,6 +40,7 @@
       nixosConfigurations.pony-warren = nixpkgs.lib.nixosSystem {
         modules = [
           ./hosts/pony-warren/configuration.nix
+          sops-nix.nixosModules.sops
           disko.nixosModules.disko
         ];
       };
