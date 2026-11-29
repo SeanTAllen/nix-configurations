@@ -6,6 +6,8 @@ NixOS configurations for my machines.
 - [pony-services](hosts/pony-services/zulip/README.md) — System76 Galago Pro (galp3), a headless machine that hosts Zulip and schedules nightly GitHub Actions runs.
 - [pony-warren](hosts/pony-warren/README.md) — System76 Meerkat (meer4), a headless Incus host for Pony development. Its guests can connect to the LAN and internet through the host. Guests using the default profile cannot communicate directly over the bridge. They use the host for DNS and DHCP.
 
+[Provision another headless host for Pony development guests](hosts/provision-pony-guest-host.md).
+
 An agent session can [enroll its own Zulip bot](hosts/pony-services/zulip/README.md#enroll-an-agent-session) from an approved environment.
 
 ## Nightly workflows
