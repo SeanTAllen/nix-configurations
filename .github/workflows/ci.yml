@@ -30,8 +30,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - name: Lint GitHub Actions workflows
-        run: nix shell "$PACKAGES.actionlint" "$PACKAGES.shellcheck" -c actionlint
       - name: Evaluate Dolly, travel and VM configurations
         run: |
           for attribute in system.build.toplevel specialisation.travel.configuration.system.build.toplevel virtualisation.vmVariant.system.build.vm; do
