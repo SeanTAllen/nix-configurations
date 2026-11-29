@@ -90,13 +90,15 @@ rmdir -- "$session_dir"
 On Warren, use an account with local Incus administration access. From a checkout of [SeanTAllen/wsl-environments](https://github.com/SeanTAllen/wsl-environments), run the builder for the image you need. To restore all three, run the commands in sequence.
 
 ```bash
-sudo bash incus/pony/build-image.sh ubuntu-26.04
-sudo bash incus/pony/build-image.sh alpine-3.24
-sudo bash incus/pony/build-image.sh fedora-45
+sudo flock --shared /var/lib/pony-warren/images.lock bash incus/pony/build-image.sh ubuntu-26.04
+sudo flock --shared /var/lib/pony-warren/images.lock bash incus/pony/build-image.sh alpine-3.24
+sudo flock --shared /var/lib/pony-warren/images.lock bash incus/pony/build-image.sh fedora-45
 ```
 
 A successful build prints the local Incus alias and image fingerprint. A subsequent creation of an empty slot uses that alias. Rebuilding an image preserves existing guest workspaces.
 
-If the cleanup service reports an unconfirmed device in `journalctl -u pony-warren-registration-cleanup`, inspect the candidate ID in the Tailscale admin console. Remove a confirmed stale registration there. After resolving the case, remove only the corresponding `.pending` file named in the journal from `/var/lib/pony-warren`. An empty search can remain pending if the guest never registered.
+Warren checks images in the default project with a nonempty `pony.build-id` property daily. An image becomes eligible for removal seven days after a complete inventory first records it without an alias or a base-image reference from any guest or snapshot. Observing a reference resets the seven days for that image. An incomplete inventory restarts the grace period for all images. To keep a rollback image, give it an alias. Take the shared lock when manually adding an image reference, for example `sudo flock --shared /var/lib/pony-warren/images.lock incus --project default image alias create local:rollback-ubuntu FINGERPRINT`. The cleanup service holds this lock exclusively while it checks references and removes images. See `journalctl -u pony-warren-image-cleanup` for removals.
+
+If the registration cleanup service reports an unconfirmed device in `journalctl -u pony-warren-registration-cleanup`, inspect the candidate ID in the Tailscale admin console. Remove a confirmed stale registration there. After resolving the case, remove only the corresponding `.pending` file named in the journal from `/var/lib/pony-warren`. An empty search can remain pending if the guest never registered.
 
 In `nix-configurations`, edit `secrets/pony-warren/guest-lifecycle.yaml` with sops to set the Tailscale OAuth `client_id` and `client_secret`. The client needs write access to `auth_keys` and `devices:core` scoped to `tag:pony-warren-guest`. Warren reads those credentials from root-only runtime files and enrolls each guest with a single-use key. Guest SSH also requires tailnet access from the originating machine to the guest on TCP port 22.

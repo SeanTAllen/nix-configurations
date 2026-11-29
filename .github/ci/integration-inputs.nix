@@ -39,6 +39,7 @@ in
     vm = (import ../../tests/pony-warren.nix).drvPath;
     host = flake.nixosConfigurations.pony-warren.config.system.build.toplevel.drvPath;
     runner = fileHash ../../tests/test-pony-warren.sh;
+    imageCleanupTests = fileHash ../../tests/warren/test_prune_images.py;
     lifecycleTests = fileHash ../../tests/warren/test_lifecycle.py;
     recipientTests = fileHash ../../tests/warren/test_recipients.py;
     recipients = fileHash ../../.sops.yaml;

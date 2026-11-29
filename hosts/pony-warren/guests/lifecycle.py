@@ -121,8 +121,10 @@ class Slot:
         if instance is None:
             if self.state.get("initialized"):
                 raise RuntimeError("Existing guest disappeared. Dispose its generation first.")
-            incus("init", "local:" + IMAGES[self.name], "local:" + self.name,
-                  "-c", GENERATION + "=" + generation, "-c", "security.privileged=false")
+            with (self.path.parent / "images.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_SH)
+                incus("init", "local:" + IMAGES[self.name], "local:" + self.name,
+                      "-c", GENERATION + "=" + generation, "-c", "security.privileged=false")
         if not self.state.get("initialized"):
             self.save(initialized=True)
         if not instance or instance["status"] == "Stopped":
