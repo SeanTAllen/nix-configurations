@@ -37,6 +37,13 @@
         imports = [ home-manager.nixosModules.home-manager ./modules/home-manager.nix ];
       };
 
+      nixosConfigurations.pony-warren = nixpkgs.lib.nixosSystem {
+        modules = [
+          ./hosts/pony-warren/configuration.nix
+          disko.nixosModules.disko
+        ];
+      };
+
       nixosConfigurations.pony-services = nixpkgs.lib.nixosSystem {
         modules = [
           ./hosts/pony-services/configuration.nix

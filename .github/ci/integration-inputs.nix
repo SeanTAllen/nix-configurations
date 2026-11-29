@@ -35,6 +35,11 @@ in
     vm = (import ../../tests/host-ssh.nix).drvPath;
     runner = fileHash ../../tests/test-host-ssh.sh;
   };
+  pony-warren = {
+    vm = (import ../../tests/pony-warren.nix).drvPath;
+    host = flake.nixosConfigurations.pony-warren.config.system.build.toplevel.drvPath;
+    runner = fileHash ../../tests/test-pony-warren.sh;
+  };
   zulip-secrets = {
     vm = (import ../../tests/zulip-secrets.nix).drvPath;
     runner = fileHash ../../tests/test-zulip-secrets.sh;
