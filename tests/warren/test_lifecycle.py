@@ -378,6 +378,21 @@ class GuestLifecycle(unittest.TestCase):
         self.assertNotIn("device", self.state())
         self.assertTrue(next(iter(self.inventory.devices.values()))["name"].startswith("pw-"))
 
+    def test_initialization_shares_the_image_cleanup_lock(self):
+        import fcntl
+        initialize = self.inventory.incus
+
+        def probe(*args, **kwargs):
+            if args[0] == "init":
+                with (self.directory / "images.lock").open("a") as other:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return initialize(*args, **kwargs)
+
+        with patch.object(lifecycle, "incus", probe):
+            self.execute("create-env " + self.slot)
+
     def test_controller_holds_only_this_slot_lock(self):
         other = self.directory / "pony-warren-fedora-45.lock"
         def probe(*args):

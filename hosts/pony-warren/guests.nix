@@ -4,6 +4,7 @@ let
     mkdir -p "$out"
     cp ${./guests/lifecycle.py} "$out/lifecycle.py"
     cp ${./guests/install-keys.sh} "$out/install-keys.sh"
+    cp ${./guests/prune_images.py} "$out/prune_images.py"
     cp ${./guests/tailnet.py} "$out/tailnet.py"
   '';
   manager = pkgs.writeShellScript "pony-warren-manager" ''
@@ -49,6 +50,21 @@ in
   systemd.timers.pony-warren-registration-cleanup = {
     wantedBy = [ "timers.target" ];
     timerConfig = { OnBootSec = "5m"; OnUnitInactiveSec = "15m"; };
+  };
+  systemd.services.pony-warren-image-cleanup = {
+    description = "Retire unused Pony development images";
+    after = [ "incus.service" ];
+    requires = [ "incus.service" ];
+    path = [ config.virtualisation.incus.package ];
+    serviceConfig = {
+      Type = "oneshot";
+      UMask = "0077";
+      ExecStart = "${pkgs.python3}/bin/python3 -Es ${sources}/prune_images.py";
+    };
+  };
+  systemd.timers.pony-warren-image-cleanup = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = { OnCalendar = "daily"; Persistent = true; };
   };
   environment.etc."pony-warren/guest.keys".source = ./guests/operators.pub;
   systemd.tmpfiles.rules = [ "d /var/lib/pony-warren 0700 root root - -" ];

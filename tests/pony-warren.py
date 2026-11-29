@@ -30,7 +30,7 @@ def check_warren(image: str, fake_tailnet: str, keys: str) -> None:
         "mount --bind /tmp/operator.pub /etc/ssh/authorized_keys.d/sean",
         "printf 'warren ' >/tmp/pin; cat /etc/ssh/ssh_host_ed25519_key.pub >>/tmp/pin",
     )
-    ssh = ("ip netns exec upstream ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes "
+    ssh = ("ip netns exec upstream ssh -n -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes "
            "-o HostKeyAlias=warren -o UserKnownHostsFile=/tmp/pin -o ConnectTimeout=3")
     machine.wait_until_succeeds(f"{ssh} -i /tmp/operator sean@192.0.2.1 true")
     machine.succeed("ssh-keygen -q -t ed25519 -N '' -f /tmp/other")
@@ -115,3 +115,40 @@ def check_warren(image: str, fake_tailnet: str, keys: str) -> None:
     machine.succeed("incus exec first --disable-stdin -- /bin/sh -c 'echo kept >/work'")
     machine.succeed("incus stop first --force", "incus start first")
     assert machine.succeed("incus exec first --disable-stdin -- /bin/cat /work").strip() == "kept"
+    check_image_cleanup()
+
+
+def check_image_cleanup() -> None:
+    unit = "pony-warren-image-cleanup"
+    state = "/var/lib/pony-warren/unused-images.json"
+    machine.succeed(f"systemctl is-active {unit}.timer",
+                    f"test \"$(systemctl show -p Persistent --value {unit}.timer)\" = yes",
+                    f"systemctl cat {unit}.timer | grep -Fx OnCalendar=daily",
+                    "incus stop first --force")
+    images = {}
+    for label in ("discard", "rollback", "foreign", "snapshot", "unowned"):
+        marker = f"pony.build-id={label}" if label != "unowned" else "fixture=unowned"
+        machine.succeed(f"incus publish first --alias prune-{label} {marker}")
+        images[label] = machine.succeed(f"incus image list prune-{label} -c F -f csv").strip()
+        assert len(images[label]) == 64
+    assert len(set(images.values())) == len(images)
+    project = "incus --project other"
+    machine.succeed("incus project create other -c features.images=false -c features.profiles=false",
+                    f"{project} init {images['snapshot']} sleeper",
+                    f"{project} snapshot create sleeper keep",
+                    f"{project} config set sleeper volatile.base_image {images['foreign']}")
+    foreign = json.loads(machine.succeed("incus query '/1.0/instances/sleeper?project=other&recursion=1'"))
+    assert foreign["status"] == "Stopped"
+    assert foreign["config"]["volatile.base_image"] == images["foreign"]
+    assert foreign["snapshots"][0]["config"]["volatile.base_image"] == images["snapshot"]
+    machine.succeed(f"incus image alias create {images['discard']} {images['rollback']}")
+    for label in ("discard", "foreign", "snapshot", "unowned"):
+        machine.succeed(f"incus image alias delete prune-{label}")
+    machine.succeed(f"systemctl start {unit}.service")
+    observed = json.loads(machine.succeed(f"cat {state}"))
+    assert set(observed) == {images["discard"]}, observed
+    machine.succeed(f"jq 'map_values(1)' {state} >/tmp/aged && cat /tmp/aged > {state}",
+                    f"systemctl start {unit}.service")
+    remaining = set(machine.succeed("incus image list -c F -f csv").splitlines())
+    assert images["discard"] not in remaining
+    assert {images[k] for k in ("rollback", "foreign", "snapshot", "unowned")} <= remaining
