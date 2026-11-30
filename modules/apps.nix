@@ -17,6 +17,24 @@
       "zoom"
     ];
 
+  nixpkgs.overlays = [
+    (_final: prev: {
+      brave = prev.brave.overrideAttrs (old: {
+        postInstall = (old.postInstall or "") + ''
+          theme="$out/share/themes/DollyBrave/gtk-3.0"
+          mkdir -p "$theme"
+          for sheet in gtk gtk-dark; do
+            printf '@import url("resource:///org/gtk/libgtk/theme/Adwaita/%s.css");\nlabel { font-size: 13px; }\n' \
+              "$sheet" > "$theme/$sheet.css"
+          done
+        '';
+        preFixup = (old.preFixup or "") + ''
+          gappsWrapperArgs+=(--prefix XDG_DATA_DIRS : "$out/share" --set-default GTK_THEME DollyBrave)
+        '';
+      });
+    })
+  ];
+
   environment.systemPackages = with pkgs; [
     brave
     zoom-us
