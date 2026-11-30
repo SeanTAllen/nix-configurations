@@ -22,6 +22,7 @@
     zoom-us
     signal-desktop
     zed-editor
+    herdr-desktop
     vscode-fhs
     claude-code
     codex
