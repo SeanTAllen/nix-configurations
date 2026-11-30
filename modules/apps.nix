@@ -22,7 +22,7 @@
     zoom-us
     signal-desktop
     zed-editor
-    herdr-desktop
+    (callPackage ./herdr-desktop.nix { })
     vscode-fhs
     claude-code
     codex
