@@ -1,4 +1,26 @@
 { pkgs, ... }:
+let
+  greeterConfig = pkgs.writeTextDir "settings.json" (builtins.toJSON {
+    currentThemeName = "blue";
+    lockScreenWallpaperPath = pkgs.writeText "dolly-login.svg" ''
+      <svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">
+        <rect width="1" height="1" fill="#001217"/>
+      </svg>
+    '';
+    greeterWidgetInstances = [
+      {
+        id = "lock_auth";
+        widgetType = "lockAuth";
+        enabled = true;
+        config = {
+          style = "expressive";
+          profileVisibility = "always";
+          passwordVisibility = "always";
+        };
+      }
+    ];
+  });
+in
 {
   imports = [ ./brave-tabs.nix ];
 
@@ -21,6 +43,7 @@
   services.displayManager.dux-greeter = {
     enable = true;
     compositor.name = "niri";
+    configFiles = [ "${greeterConfig}/settings.json" ];
   };
 
   environment.systemPackages = with pkgs; [
