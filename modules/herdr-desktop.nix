@@ -1,6 +1,7 @@
 {
   lib,
   stdenv,
+  bash,
   fetchurl,
   autoPatchelfHook,
   copyDesktopItems,
@@ -47,7 +48,13 @@ stdenv.mkDerivation (finalAttrs: {
     install -Dm755 herdr-app -t "$out/bin"
     install -Dm644 herdr-app.svg -t "$out/share/icons/hicolor/scalable/apps"
     install -Dm644 LICENSE THIRD-PARTY-NOTICES -t "$out/share/licenses/herdr-desktop"
-    wrapProgram "$out/bin/herdr-app" --suffix PATH : "${lib.makeBinPath [ herdr-core xdg-utils ]}"
+    install -Dm755 ${./herdr-paplay.sh} "$out/libexec/herdr-sound/paplay"
+    substituteInPlace "$out/libexec/herdr-sound/paplay" \
+      --replace-fail '/usr/bin/env bash' '${lib.getExe bash}' \
+      --replace-fail '@out@' "$out"
+    wrapProgram "$out/bin/herdr-app" \
+      --prefix PATH : "$out/libexec/herdr-sound" \
+      --suffix PATH : "${lib.makeBinPath [ herdr-core xdg-utils ]}"
     runHook postInstall
   '';
 
