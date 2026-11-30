@@ -14,6 +14,7 @@
   wayland,
   herdr-desktop,
   herdr-core,
+  niri,
   xdg-utils,
 }:
 stdenv.mkDerivation (finalAttrs: {
@@ -52,8 +53,13 @@ stdenv.mkDerivation (finalAttrs: {
     substituteInPlace "$out/libexec/herdr-sound/paplay" \
       --replace-fail '/usr/bin/env bash' '${lib.getExe bash}' \
       --replace-fail '@out@' "$out"
+    install -Dm755 ${./herdr-xdg-open.sh} "$out/libexec/herdr-links/xdg-open"
+    substituteInPlace "$out/libexec/herdr-links/xdg-open" \
+      --replace-fail '/usr/bin/env bash' '${lib.getExe bash}' \
+      --replace-fail '@xdgOpen@' '${lib.getExe' xdg-utils "xdg-open"}' \
+      --replace-fail '@niri@' '${lib.getExe niri}'
     wrapProgram "$out/bin/herdr-app" \
-      --prefix PATH : "$out/libexec/herdr-sound" \
+      --prefix PATH : "$out/libexec/herdr-sound:$out/libexec/herdr-links" \
       --suffix PATH : "${lib.makeBinPath [ herdr-core xdg-utils ]}"
     runHook postInstall
   '';
