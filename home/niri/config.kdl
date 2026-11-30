@@ -40,40 +40,40 @@ hotkey-overlay {
 spawn-at-startup "niriusd"
 
 binds {
-    Mod+Shift+Slash { spawn "dms" "ipc" "call" "keybinds" "open" "niri"; }
+    Mod+Shift+Slash hotkey-overlay-title="Search keyboard shortcuts" { spawn "dms" "ipc" "call" "keybinds" "open" "niri"; }
 
     // Dux
-    XF86Search { spawn "dms" "ipc" "spotlight" "toggle"; }
-    Mod+Alt+B { spawn "dms" "ipc" "call" "bar" "toggle" "id" "default"; }
-    Mod+N { spawn "dms" "ipc" "notifications" "toggle"; }
-    Mod+Comma { spawn "dms" "ipc" "settings" "toggle"; }
-    Mod+Shift+V { spawn "dms" "ipc" "clipboard" "toggle"; }
-    Mod+X { spawn "dms" "ipc" "powermenu" "toggle"; }
-    Super+Alt+L { spawn "dms" "ipc" "lock" "lock"; }
-    XF86AudioRaiseVolume allow-when-locked=true { spawn "dms" "ipc" "audio" "increment" "3"; }
-    XF86AudioLowerVolume allow-when-locked=true { spawn "dms" "ipc" "audio" "decrement" "3"; }
-    XF86AudioMute allow-when-locked=true { spawn "dms" "ipc" "audio" "mute"; }
-    XF86AudioMicMute allow-when-locked=true { spawn "dms" "ipc" "audio" "micmute"; }
-    XF86MonBrightnessUp allow-when-locked=true { spawn "dms" "ipc" "brightness" "increment" "5" ""; }
-    XF86MonBrightnessDown allow-when-locked=true { spawn "dms" "ipc" "brightness" "decrement" "5" ""; }
+    XF86Search hotkey-overlay-title="Show or hide the app launcher (tap left Alt on the laptop)" { spawn "dms" "ipc" "spotlight" "toggle"; }
+    Mod+Alt+B hotkey-overlay-title="Show or hide the top bar" { spawn "dms" "ipc" "call" "bar" "toggle" "id" "default"; }
+    Mod+N hotkey-overlay-title="Show or hide notifications" { spawn "dms" "ipc" "notifications" "toggle"; }
+    Mod+Comma hotkey-overlay-title="Show or hide desktop settings" { spawn "dms" "ipc" "settings" "toggle"; }
+    Mod+Shift+V hotkey-overlay-title="Show or hide clipboard history" { spawn "dms" "ipc" "clipboard" "toggle"; }
+    Mod+X hotkey-overlay-title="Show or hide the power menu" { spawn "dms" "ipc" "powermenu" "toggle"; }
+    Super+Alt+L hotkey-overlay-title="Lock the screen" { spawn "dms" "ipc" "lock" "lock"; }
+    XF86AudioRaiseVolume hotkey-overlay-title="Raise the volume" allow-when-locked=true { spawn "dms" "ipc" "audio" "increment" "3"; }
+    XF86AudioLowerVolume hotkey-overlay-title="Lower the volume" allow-when-locked=true { spawn "dms" "ipc" "audio" "decrement" "3"; }
+    XF86AudioMute hotkey-overlay-title="Mute or unmute the sound" allow-when-locked=true { spawn "dms" "ipc" "audio" "mute"; }
+    XF86AudioMicMute hotkey-overlay-title="Mute or unmute the microphone" allow-when-locked=true { spawn "dms" "ipc" "audio" "micmute"; }
+    XF86MonBrightnessUp hotkey-overlay-title="Increase screen brightness" allow-when-locked=true { spawn "dms" "ipc" "brightness" "increment" "5" ""; }
+    XF86MonBrightnessDown hotkey-overlay-title="Decrease screen brightness" allow-when-locked=true { spawn "dms" "ipc" "brightness" "decrement" "5" ""; }
 
     // Run-or-raise: focus the app's window if one is open, start it if not.
     // Pressing the key again cycles through matching windows.
-    Mod+B { spawn "nirius" "focus-or-spawn" "--app-id" "^brave-browser$" "--" "brave"; }
-    Mod+T { spawn "nirius" "focus-or-spawn" "--app-id" "^com\\.mitchellh\\.ghostty$" "--" "ghostty"; }
+    Mod+B hotkey-overlay-title="Open Brave or cycle through its browser windows" { spawn "nirius" "focus-or-spawn" "--app-id" "^brave-browser$" "--" "brave"; }
+    Mod+T hotkey-overlay-title="Open Ghostty or cycle through its terminal windows" { spawn "nirius" "focus-or-spawn" "--app-id" "^com\\.mitchellh\\.ghostty$" "--" "ghostty"; }
 
-    Mod+P { spawn "ghostty" "--class=dev.sean.pony" "--gtk-single-instance=false" \
+    Mod+P hotkey-overlay-title="Open a new pony-dolly terminal" { spawn "ghostty" "--class=dev.sean.pony" "--gtk-single-instance=false" \
                   "--command=dev-container-shell pony"; }
-    Mod+A { spawn "ghostty" "--class=dev.sean.antithesis" "--gtk-single-instance=false" \
+    Mod+A hotkey-overlay-title="Open a new antithesis-dolly terminal" { spawn "ghostty" "--class=dev.sean.antithesis" "--gtk-single-instance=false" \
                   "--command=dev-container-shell antithesis"; }
 
     // Battery charging on/off, for plane outlets. The notification shows the
     // new state.
-    Mod+Shift+B { spawn "sh" "-c" "notify-send Battery \"$(sudo laptop-power charging toggle)\""; }
+    Mod+Shift+B hotkey-overlay-title="Turn battery charging on or off" { spawn "sh" "-c" "notify-send Battery \"$(sudo laptop-power charging toggle)\""; }
 
     // Windows and columns
-    Mod+Q { close-window; }
-    Mod+W { close-window; }
+    Mod+Q hotkey-overlay-title="Close the focused window" { close-window; }
+    Mod+W hotkey-overlay-title="Close the focused window" { close-window; }
     Mod+Left { focus-column-left; }
     Mod+Right { focus-column-right; }
     Mod+Up { focus-window-up; }
@@ -85,7 +85,7 @@ binds {
     Mod+R { switch-preset-column-width; }
     Mod+F { maximize-column; }
     Mod+Shift+F { fullscreen-window; }
-    Mod+O { toggle-overview; }
+    Mod+O hotkey-overlay-title="Show or hide the workspace overview" { toggle-overview; }
 
     // Workspaces
     Mod+Page_Down { focus-workspace-down; }
