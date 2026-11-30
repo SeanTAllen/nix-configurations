@@ -62,6 +62,9 @@ in
   home.file.".ssh/config".source = ./ssh/config;
 
   xdg.configFile."niri/config.kdl".source = ./niri/config.kdl;
+  xdg.configFile."dms/config.d/clipboard.json" = duxSettings {
+    clipboardEnterToPaste = true;
+  };
   xdg.configFile."dms/config.d/launcher.json" = duxSettings {
     launcherEnterAction = "focus";
   };
