@@ -19,6 +19,11 @@ let
     ];
     text = builtins.readFile ./copy-screen-text.sh;
   };
+  updateAgentConfig = pkgs.writeShellApplication {
+    name = "update-agent-config";
+    runtimeInputs = [ pkgs.git pkgs.python3 pkgs.util-linux ];
+    text = builtins.readFile ./update-agent-config.sh;
+  };
   setMainBar = pkgs.writeShellApplication {
     name = "set-main-bar";
     runtimeInputs = [ pkgs.coreutils osConfig.programs.dux-shell.package pkgs.jq ];
@@ -50,7 +55,7 @@ in
 {
   imports = [ ./shell.nix ./editors.nix ./git.nix ];
 
-  home.packages = [ braveTabShortcuts copyScreenText ] ++ map devContainerCommand [
+  home.packages = [ braveTabShortcuts copyScreenText updateAgentConfig ] ++ map devContainerCommand [
     "dev-start" "dev-stop" "dev-container-shell"
   ];
   home.stateVersion = "26.11";

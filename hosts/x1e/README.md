@@ -1,5 +1,9 @@
 # Dolly
 
+## Update Claude Code and Codex configuration
+
+Run `update-agent-config` on Dolly. Both `~/code/ponylang/llm-skills` and `~/code/seantallen/claude` must be clean and on `main`. The command updates and installs the public skills first, then the personal configuration with the Pony profile. Start a new agent session to use the changes.
+
 ## Zulip credentials
 
 Home Manager links `~/.zuliprc` and `~/.zuliprc-seans-agent-bot` to the decrypted credentials. If either path already holds a different file or link, activation stops. Move the conflicting file or link before retrying.
