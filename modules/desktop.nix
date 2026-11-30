@@ -1,4 +1,8 @@
 { pkgs, ... }:
+let
+  appearance = import ../home/dms-appearance.nix { inherit pkgs; };
+  greeterConfig = pkgs.writeTextDir "settings.json" (builtins.toJSON appearance);
+in
 {
   imports = [ ./brave-tabs.nix ];
 
@@ -21,6 +25,7 @@
   services.displayManager.dux-greeter = {
     enable = true;
     compositor.name = "niri";
+    configFiles = [ "${greeterConfig}/settings.json" ];
   };
 
   environment.systemPackages = with pkgs; [

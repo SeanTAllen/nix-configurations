@@ -70,11 +70,10 @@ in
       }
     ];
   };
-  xdg.configFile."dms/config.d/theme.json" = duxSettings {
+  xdg.configFile."dms/config.d/theme.json" = duxSettings ((import ./dms-appearance.nix { inherit pkgs; }) // {
     currentThemeCategory = "generic";
-    currentThemeName = "blue";
     syncModeWithPortal = false;
-  };
+  });
   xdg.configFile."dms/config.d/touchpad.json" = duxSettings {
     touchpadAccelSpeed = 0.3;
     touchpadClickMethod = "clickfinger";
