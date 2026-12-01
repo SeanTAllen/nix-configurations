@@ -37,7 +37,7 @@
 
   environment.systemPackages = with pkgs; [
     brave
-    zoom-us
+    (callPackage ./zoom-launcher.nix { })
     signal-desktop
     zed-editor
     (callPackage ./herdr-desktop.nix { })
