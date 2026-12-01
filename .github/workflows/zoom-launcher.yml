@@ -1,0 +1,35 @@
+name: Zoom launcher
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/zoom-launcher.yml'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'modules/apps.nix'
+      - 'modules/launch-zoom.sh'
+      - 'modules/zoom-launcher.nix'
+      - 'tests/check-zoom-launcher.py'
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    name: Zoom launcher behavior
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - env:
+          PACKAGES: .#nixosConfigurations.dolly.pkgs
+        run: |
+          nix shell "$PACKAGES.bash" "$PACKAGES.coreutils" "$PACKAGES.jq" "$PACKAGES.python3" \
+            -c python3 tests/check-zoom-launcher.py
+          nix build --no-link --impure --expr '
+            let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.dolly.pkgs;
+            in pkgs.callPackage ./modules/zoom-launcher.nix { }
+          '
