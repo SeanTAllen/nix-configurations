@@ -30,4 +30,4 @@ jobs:
           nix shell --impure --expr '
             let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.dolly.pkgs;
             in pkgs.python3.withPackages (ps: [ ps.python-xlib ])
-          ' -c "$xvfb/bin/xvfb-run" -a python3 tests/check-zoom-panel.py modules/zoom-panel/watch.py
+          ' -c "$xvfb/bin/xvfb-run" -a -s "-noreset" python3 tests/check-zoom-panel.py modules/zoom-panel/watch.py
