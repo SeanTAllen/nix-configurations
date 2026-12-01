@@ -1,0 +1,33 @@
+name: Zoom panel
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/zoom-panel.yml'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'modules/desktop.nix'
+      - 'modules/zoom-panel/**'
+      - 'tests/check-zoom-panel.py'
+
+permissions:
+  contents: read
+
+jobs:
+  resize:
+    name: Zoom panel resizing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - env:
+          PACKAGES: .#nixosConfigurations.dolly.pkgs
+        run: |
+          xvfb=$(nix build --no-link --print-out-paths "$PACKAGES.xvfb-run")
+          nix shell --impure --expr '
+            let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.dolly.pkgs;
+            in pkgs.python3.withPackages (ps: [ ps.python-xlib ])
+          ' -c "$xvfb/bin/xvfb-run" -a python3 tests/check-zoom-panel.py modules/zoom-panel/watch.py

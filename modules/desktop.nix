@@ -1,5 +1,6 @@
 { pkgs, ... }:
 let
+  zoomPython = pkgs.python3.withPackages (ps: [ ps.python-xlib ]);
   greeterConfig = pkgs.writeTextDir "settings.json" (builtins.toJSON {
     currentThemeName = "blue";
     greeterEnableFprint = true;
@@ -24,6 +25,20 @@ let
 in
 {
   imports = [ ./brave-tabs.nix ];
+
+  home-manager.users.sean.systemd.user.services.zoom-panel = {
+    Unit = {
+      Description = "Keep Zoom Audio Setup inside the meeting window";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session-pre.target" ];
+    };
+    Install.WantedBy = [ "graphical-session.target" ];
+    Service = {
+      ExecStart = "${zoomPython}/bin/python3 ${./zoom-panel}/watch.py";
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+  };
 
   programs.niri.enable = true;
 
