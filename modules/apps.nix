@@ -6,6 +6,7 @@
     builtins.elem (pkgs.lib.getName pkg) [
       "1password"
       "1password-cli"
+      "antigravity-cli"
       "claude-code"
       # VS Code needs both: vscode-fhs is named "code" and wraps "vscode".
       "code"
@@ -42,6 +43,7 @@
     zed-editor
     (callPackage ./herdr-desktop.nix { })
     vscode-fhs
+    antigravity-cli
     claude-code
     codex
     pinta
