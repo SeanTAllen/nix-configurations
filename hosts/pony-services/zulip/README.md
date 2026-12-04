@@ -44,7 +44,7 @@ From the skill directory on a registered client, run the helper with a display n
 python zulip-enroll.py "Compiler review"
 ```
 
-The command prints the path to the bot’s private `zuliprc`. Enrollment requires no email invitation or SMTP delivery. Use the printed path to [read and post as the session bot](https://github.com/SeanTAllen/claude/blob/main/skills/zulip/SKILL.md#read-and-post-with-the-session-bot).
+The command prints the path to the bot’s private `zuliprc`. Enrollment requires no email invitation or SMTP delivery. Use the printed path to [read and post as the session bot](https://github.com/SeanTAllen/claude/blob/main/skills/zulip/SKILL.md#read-and-post-with-the-session-bot). Enrollment subscribes each session bot to the existing `general` channel on initial enrollment and recovery so broadcasts reach every bot. Enrollment fails if `general` does not exist or if the bot cannot subscribe to it.
 
 The helper uses `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` when present. If neither is set, choose an identifier unique to this session and reuse it whenever you resume.
 

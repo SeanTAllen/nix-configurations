@@ -12,6 +12,7 @@ from urllib.parse import quote, urlencode
 HOST = "zulip.elephant-moth.ts.net"
 ISSUER = "agent-enrollment@pony-services.invalid"
 SECRET = Path("/run/secrets/zulip-enrollment-key")
+DEFAULT_CHANNEL = "general"
 
 
 class EnrollmentError(Exception):
@@ -46,6 +47,23 @@ class Zulip:
         if status != 200 or data.get("result") != "success":
             raise EnrollmentError(f"Zulip lookup failed (HTTP {status}).")
         return data
+
+
+def _has_channel(subscription, channel):
+    if not isinstance(subscription, dict) or subscription.get("result") != "success":
+        return False
+    if subscription.get("unauthorized"):
+        return False
+    target = channel.lower()
+    for field in ("subscribed", "already_subscribed"):
+        entries = subscription.get(field)
+        if isinstance(entries, dict):
+            for channels in entries.values():
+                if isinstance(channels, list) and any(
+                    isinstance(name, str) and name.lower() == target for name in channels
+                ):
+                    return True
+    return False
 
 
 def enroll(api, environment, payload):
@@ -85,9 +103,22 @@ def enroll(api, environment, payload):
             and user["bot_type"] == 1 and user["bot_owner_id"] == issuer["user_id"]):
         raise EnrollmentError("This address is unavailable for enrollment.")
     key = api.get(f"bots/{user['user_id']}/api_key")["api_key"]
-    me = Zulip(email, key, api.port).get("users/me")
+    bot = Zulip(email, key, api.port)
+    me = bot.get("users/me")
     if me["user_id"] != user["user_id"]:
         raise EnrollmentError("Bot identity verification failed.")
+    status, stream = bot.request("get_stream_id?" + urlencode({"stream": DEFAULT_CHANNEL}))
+    if status != 200 or not isinstance(stream, dict) or stream.get("result") != "success":
+        raise EnrollmentError(f"Default channel '{DEFAULT_CHANNEL}' lookup failed (HTTP {status}).")
+    status, subscription = bot.request(
+        "users/me/subscriptions",
+        {
+            "subscriptions": json.dumps([{"name": DEFAULT_CHANNEL}]),
+            "authorization_errors_fatal": "true",
+        },
+    )
+    if status != 200 or not _has_channel(subscription, DEFAULT_CHANNEL):
+        raise EnrollmentError(f"Default channel '{DEFAULT_CHANNEL}' subscription failed (HTTP {status}).")
     return {"site": "https://" + HOST, "email": email, "key": key}
 
 
