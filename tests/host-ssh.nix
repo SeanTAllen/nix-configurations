@@ -90,7 +90,11 @@ pkgs.testers.runNixOSTest {
     import json
     legacy = "${../hosts/pony-services/zulip/enrollment/wsl.pub}"
     assert json.loads(enrollment.succeed(f"{admin} <{legacy}"))["environment"] == "wsl"
-    enrollment.succeed("test -z \"$(ls -A /var/lib/zulip-enrollment)\"")
+    enrollment.succeed(
+        "test -z \"$(ls -A /var/lib/zulip-enrollment)\"",
+        "test -d /run/zulip-enrollment && test ! -L /run/zulip-enrollment",
+        "test \"$(stat -c '%a %U:%G' /run/zulip-enrollment)\" = '700 zulip-enroll:zulip-enroll'",
+    )
     registered = json.loads(enrollment.succeed(f"{admin} </tmp/environment.pub"))
     host_key = enrollment.succeed("cat /etc/ssh/ssh_host_ed25519_key.pub").split()
     assert registered["host_key"] == " ".join(host_key[:2])

@@ -17,7 +17,10 @@ in
     source = lookup;
     mode = "0555";
   };
-  systemd.tmpfiles.rules = [ "d /var/lib/zulip-enrollment 0711 sean users -" ];
+  systemd.tmpfiles.rules = [
+    "d /var/lib/zulip-enrollment 0711 sean users -"
+    "d /run/zulip-enrollment 0700 zulip-enroll zulip-enroll -"
+  ];
   users.groups.zulip-enroll = {};
   users.users.zulip-enroll = {
     isSystemUser = true;

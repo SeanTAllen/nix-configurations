@@ -1,4 +1,6 @@
 import base64
+import contextlib
+import fcntl
 import hashlib
 import http.client
 import json
@@ -12,7 +14,10 @@ from urllib.parse import quote, urlencode
 HOST = "zulip.elephant-moth.ts.net"
 ISSUER = "agent-enrollment@pony-services.invalid"
 SECRET = Path("/run/secrets/zulip-enrollment-key")
+LOCK_PATH = Path("/run/zulip-enrollment/enroll.lock")
 DEFAULT_CHANNEL = "general"
+# Older bots have this suffix. Enrollment blocks their base display names.
+LEGACY_SUFFIX = re.compile(r" \([0-9a-f]{8}\)$")
 
 
 class EnrollmentError(Exception):
@@ -44,7 +49,7 @@ class Zulip:
 
     def get(self, path):
         status, data = self.request(path)
-        if status != 200 or data.get("result") != "success":
+        if status != 200 or not isinstance(data, dict) or data.get("result") != "success":
             raise EnrollmentError(f"Zulip lookup failed (HTTP {status}).")
         return data
 
@@ -66,7 +71,58 @@ def _has_channel(subscription, channel):
     return False
 
 
-def enroll(api, environment, payload):
+def _normalize_name(value):
+    return " ".join(value.split()).casefold()
+
+
+def _existing_names(api):
+    data = api.get("users")
+    members = data.get("members")
+    if not isinstance(members, list):
+        raise EnrollmentError("Zulip user list lookup returned an unexpected response.")
+    names = set()
+    for member in members:
+        if not isinstance(member, dict) or not isinstance(member.get("full_name"), str):
+            raise EnrollmentError("Zulip user list lookup returned an unexpected response.")
+        normalized = _normalize_name(member["full_name"])
+        names.add(normalized)
+        if member.get("is_bot") is True:
+            names.add(LEGACY_SUFFIX.sub("", normalized))
+    return names
+
+
+def _lookup_bot(api, user_path):
+    status, result = api.request(user_path)
+    if status == 200:
+        if (
+            isinstance(result, dict)
+            and result.get("result") == "success"
+            and isinstance(result.get("user"), dict)
+        ):
+            return result["user"], 200
+        raise EnrollmentError("Zulip bot lookup returned an unexpected response.")
+    if status in (400, 404):
+        return None, status
+    raise EnrollmentError(f"Zulip bot lookup failed (HTTP {status}).")
+
+
+@contextlib.contextmanager
+def _locked(path):
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    except OSError:
+        raise EnrollmentError("Enrollment lock unavailable.") from None
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            raise EnrollmentError("Enrollment lock unavailable.") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+def enroll(api, environment, payload, *, lock_path=LOCK_PATH):
     required = {"name", "capability"}
     if not isinstance(payload, dict) or not required <= payload.keys() <= required | {"target", "expected_email"}:
         raise EnrollmentError("Expected a name and session capability.")
@@ -79,6 +135,7 @@ def enroll(api, environment, payload):
         raise EnrollmentError("Choose a 1–56 character name using letters, digits, space, '.', '_' or '-'.")
     if not isinstance(cap, str) or not re.fullmatch("[0-9a-f]{64}", cap):
         raise EnrollmentError("Invalid session capability.")
+    display_name = " ".join(name.split())
     digest = hashlib.sha256(f"v1:{environment}:{cap}".encode()).hexdigest()[:40]
     short = "agent-" + digest
     email = f"{short}-bot@{HOST}"
@@ -88,17 +145,34 @@ def enroll(api, environment, payload):
     issuer = api.get("users/me")
     if issuer["is_bot"] or issuer["role"] != 400 or issuer["delivery_email"] != ISSUER:
         raise EnrollmentError("Enrollment requires its dedicated member credential.")
-    status, result = api.request(user_path)
-    if status != 200:
-        if status not in (400, 404):
-            raise EnrollmentError(f"Zulip bot lookup failed (HTTP {status}).")
+    user, _ = _lookup_bot(api, user_path)
+    if user is None:
         if "expected_email" in payload:
             raise EnrollmentError("The previously enrolled bot is missing.")
-        status, _ = api.request("bots", {"short_name": short, "full_name": f"{name.strip()} ({digest[:8]})"})
-        if status not in (200, 400):
-            raise EnrollmentError(f"Zulip bot creation failed (HTTP {status}). Retry enrollment.")
-        result = api.get(user_path)
-    user = result["user"]
+        create_status = None
+        with _locked(lock_path):
+            user, _ = _lookup_bot(api, user_path)
+            if user is None:
+                if _normalize_name(display_name) in _existing_names(api):
+                    raise EnrollmentError(
+                        "Display name is already in use. Choose another name and retry enrollment."
+                    )
+                create_status, create_body = api.request(
+                    "bots", {"short_name": short, "full_name": display_name}
+                )
+                if create_status == 200:
+                    if not isinstance(create_body, dict) or create_body.get("result") != "success":
+                        raise EnrollmentError("Zulip bot creation failed (HTTP 200). Retry enrollment.")
+                elif create_status != 400:
+                    raise EnrollmentError(
+                        f"Zulip bot creation failed (HTTP {create_status}). Retry enrollment."
+                    )
+        if user is None:
+            user, lookup_status = _lookup_bot(api, user_path)
+            if user is None:
+                if create_status == 400:
+                    raise EnrollmentError("Zulip bot creation failed (HTTP 400). Retry enrollment.")
+                raise EnrollmentError(f"Zulip bot lookup failed (HTTP {lookup_status}).")
     if not (user["email"] == email and user["is_active"] and user["is_bot"]
             and user["bot_type"] == 1 and user["bot_owner_id"] == issuer["user_id"]):
         raise EnrollmentError("This address is unavailable for enrollment.")
@@ -122,7 +196,13 @@ def enroll(api, environment, payload):
     return {"site": "https://" + HOST, "email": email, "key": key}
 
 
+def _timeout(signum, frame):
+    raise EnrollmentError("Enrollment timed out.")
+
+
 def main():
+    os.umask(0o077)
+    signal.signal(signal.SIGALRM, _timeout)
     signal.alarm(45)
     if os.environ.get("SSH_ORIGINAL_COMMAND"):
         raise EnrollmentError("This account accepts enrollment requests on stdin only.")
