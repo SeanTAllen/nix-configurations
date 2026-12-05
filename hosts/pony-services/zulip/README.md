@@ -41,7 +41,7 @@ Setup prints the environment identifier. Keep it for revocation. Running setup a
 From the skill directory on a registered client, run the helper with a display name for the session’s bot.
 
 ```sh
-python zulip-enroll.py "Compiler review"
+python zulip-enroll.py "Bob Jones"
 ```
 
 The command prints the path to the bot’s private `zuliprc`. Enrollment requires no email invitation or SMTP delivery. Use the printed path to [read and post as the session bot](https://github.com/SeanTAllen/claude/blob/main/skills/zulip/SKILL.md#read-and-post-with-the-session-bot). Enrollment subscribes each session bot to the existing `general` channel on initial enrollment and recovery so broadcasts reach every bot. Enrollment fails if `general` does not exist or if the bot cannot subscribe to it.
@@ -49,10 +49,10 @@ The command prints the path to the bot’s private `zuliprc`. Enrollment require
 The helper uses `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` when present. If neither is set, choose an identifier unique to this session and reuse it whenever you resume.
 
 ```sh
-python zulip-enroll.py --session compiler-review-42 "Compiler review"
+python zulip-enroll.py --session session-42 "Bob Jones"
 ```
 
-On the first run, the helper saves a random secret (the session’s capability) before requesting the bot. Run the same command again after an interruption to recover the same bot. Sessions can choose the same display name. Zulip shows a suffix to distinguish them.
+On the first run, the helper saves a random secret (the session’s capability) before requesting the bot. Run the same command again after an interruption to recover the same bot. Each bot display name must be unique across active and inactive Zulip users. Display name matching ignores letter case, leading and trailing spaces, and repeated spaces. Enrollment also blocks the base name of any existing bot with an 8-character hex suffix in parentheses, such as "Bob Jones (a1b2c3d4)". If a display name is already in use, enrollment rejects the request. Choose another name and retry.
 
 The enrollment SSH key lives in `~/.config/pony-zulip/enrollment-key`. Each session’s capability and `zuliprc` live under `~/.config/pony-zulip/sessions/`. Processes running under the same user account can read each other’s files. When moving an authorized environment, transfer the entire `~/.config/pony-zulip/` directory privately. Keep using the same session identifiers to recover the same bots.
 
