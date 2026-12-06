@@ -5,6 +5,7 @@
   home.sessionVariables = {
     EDITOR = "helix";
     CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING = "1";
+    SESSION_ARCHIVE_REMOTE = "git@github.com:SeanTAllen/agent-sessions.git";
   };
 
   programs.fish = {
