@@ -3,6 +3,7 @@
   imports = [
     ./hardware-configuration.nix
     ./intertouch.nix
+    ../../modules/trackpoint-scroll
     ./disk.nix
     ../../modules/nvidia.nix
     ../../modules/power.nix

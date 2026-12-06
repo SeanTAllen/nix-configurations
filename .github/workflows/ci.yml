@@ -97,7 +97,7 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Run NixOS VM test
-        if: matrix.test == 'host-ssh' || matrix.test == 'pony-warren' || matrix.test == 'zulip-secrets'
+        if: matrix.test == 'host-ssh' || matrix.test == 'pony-warren' || matrix.test == 'zulip-secrets' || matrix.test == 'trackpoint-scroll'
         env:
           TEST: ${{ matrix.test }}
         run: bash "tests/test-$TEST.sh"
