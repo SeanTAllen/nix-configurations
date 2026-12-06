@@ -1,5 +1,9 @@
 # Dolly
 
+## Scroll with the TrackPoint
+
+Push the red TrackPoint up, down, left, or right to scroll without holding a button. More pressure scrolls faster. Its physical buttons still click. Reboot Dolly after the first rebuild that enables TrackPoint scrolling.
+
 ## Update Claude Code and Codex configuration
 
 Run `update-agent-config` on Dolly. Both `~/code/ponylang/llm-skills` and `~/code/seantallen/claude` must be clean and on `main`. The command updates and installs the public skills first, then the personal configuration with the Pony profile. Start a new agent session to use the changes.

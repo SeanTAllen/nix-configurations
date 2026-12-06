@@ -31,6 +31,10 @@ let
   migration = ../../scripts/brave-migration;
 in
 {
+  trackpoint-scroll = {
+    vm = (import ../../tests/trackpoint-scroll.nix).drvPath;
+    runner = fileHash ../../tests/test-trackpoint-scroll.sh;
+  };
   host-ssh = {
     vm = (import ../../tests/host-ssh.nix).drvPath;
     runner = fileHash ../../tests/test-host-ssh.sh;
