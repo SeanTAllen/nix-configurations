@@ -34,6 +34,9 @@ if printf '%s\n' "$profiles" | grep -Fxq pony-zulip; then
   incus profile add pony-dolly pony-zulip
 fi
 incus config device override pony-dolly eth0 ipv4.address=10.0.100.10
+# Only Sean should own /dev/kvm. Match his UID in wsl-environments/arch-daily-feb2025/incus.yaml.
+incus config device add pony-dolly kvm unix-char \
+  source=/dev/kvm path=/dev/kvm uid=1000 mode=0600 required=false
 incus start pony-dolly
 
 incus init arch-antithesis antithesis-dolly --profile default --profile dev --profile antithesis-browser
