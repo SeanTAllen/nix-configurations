@@ -49,6 +49,12 @@ The Debian packages also provide `python` (Python 3), `venv`, ShellCheck, Valgri
 
 If a step fails, fix the reported problem and repeat the command. Start a stopped guest on the host with `sudo incus start NAME`. If the key changes, verify the new fingerprint through Incus before updating the workstation's entry. The launcher refuses to replace a missing guest that already has a trusted key.
 
+## Working repositories
+
+Full provisioning and `--guest` create `~/tmp` and clone missing repositories from [workspace.sh](workspace.sh) over SSH. Each clone uses the remote default branch. Each guest gets one working copy of each listed Pony repository under `~/code/ponylang` and one copy of `~/code/seantallen/agent-skills`. The installers use separate copies under `~/.local/share/agent-sync`.
+
+The workspace step keeps existing branches and local changes. It never pulls updates. It stops if a path is a symbolic link or an existing checkout lacks a commit or has a different origin. Check the reported path before you retry. With `--check`, the workspace task reports a change if a directory or checkout is missing. It does not contact GitHub.
+
 ## Check or configure an enrolled guest
 
 To preview user configuration on an enrolled guest, then apply it, run these commands separately.
@@ -62,7 +68,7 @@ Both modes skip the privileged host steps. They need a previously verified guest
 
 Zulip enrollment rejects `~/.config` if its mode includes group or other write permissions. Ansible creates a missing directory with mode `0700`. For an existing directory, the permission task removes only the group and other write bits. This task leaves the contents alone. Ansible stops if the path is a symbolic link, a file or a directory that belongs to another user.
 
-Ansible installs missing tools and clones missing repositories from `main` into `~/.local/share/agent-sync`. It keeps existing tool versions and Git revisions. If `~/.local/share/agent-sync/claude` exists, Ansible updates its Git origin and renames the checkout to `agent-skills` without pulling changes. The preview reports the rename and skips the `agent-skills` installer until the new path exists.
+Ansible installs missing tools and clones missing installer copies from `main` into `~/.local/share/agent-sync`. It keeps existing tool versions and Git revisions. If `~/.local/share/agent-sync/claude` exists, Ansible updates its Git origin and renames the checkout to `agent-skills` without pulling changes. The preview reports the rename and skips the `agent-skills` installer until the new path exists.
 
 Ansible stops before the rename if both paths exist or if the old checkout has an unexpected origin, local changes or a branch other than `main`. The commit must match the local `origin/main` reference.
 

@@ -37,8 +37,27 @@ awk '
   /Check the SSH directory/ { owner = NR }
   /Set permissions on the user configuration directory/ { config = NR }
   /Set the Pony Git identity/ { git = NR }
-  END { exit !(verify && verify < owner && owner < config && config < git) }
+  /Create the guest workspace/ { workspace = NR }
+  END { exit !(verify && verify < owner && owner < config && config < git && git < workspace) }
 ' "$dir/tasks"
+
+cat > "$dir/slot/workspace.sh" <<'BASH'
+echo "$1" > "$HOME/workspace-mode"
+if [[ ! -e $HOME/ready ]]; then echo changed; fi
+BASH
+workspace_play() {
+  ansible-playbook -i agent-host-4b, -c local "$dir/slot/site.yml" \
+    --start-at-task 'Create the guest workspace' "$@" > "$dir/workspace.log"
+}
+workspace_play --check
+test "$(cat "$HOME/workspace-mode")" = check
+grep -q 'changed=1 ' "$dir/workspace.log"
+workspace_play
+test "$(cat "$HOME/workspace-mode")" = apply
+grep -q 'changed=1 ' "$dir/workspace.log"
+touch "$HOME/ready"
+workspace_play
+grep -q 'changed=0 ' "$dir/workspace.log"
 
 cat > "$dir/config.yml" <<YAML
 - hosts: localhost
