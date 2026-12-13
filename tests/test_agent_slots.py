@@ -476,7 +476,9 @@ else:
                 self.assertRegex(options, r"(?m)^userknownhostsfile [^ ]*/\.ssh/pony-agent-known_hosts$")
 
     def tool_paths(self):
-        for base, tools in ((".local/bin", ("codex", "agy", "claude", "actionlint", "gitleaks")),
+        programs = ("codex", "codex-code-mode-host", "agy", "claude", "actionlint", "gitleaks")
+        for base, tools in ((".local/bin", programs),
+                            (".local/codex-resources", ("bwrap",)),
                             (".local/share/ponyup/bin", ("ponyup", "ponyc", "corral"))):
             folder = self.home / base
             folder.mkdir(parents=True, exist_ok=True)
@@ -506,6 +508,137 @@ else:
             path.symlink_to("/bin/true")
         self.assertNotIn(b"changed", subprocess.check_output(["bash", tools, "apply"], env=self.env))
         self.assertEqual((self.home / "fetch").read_text(), "download\n")
+
+    def test_codex_runtime(self):
+        local = self.home / ".local"
+        cli = local / "bin/codex"
+        host = local / "bin/codex-code-mode-host"
+        sandbox = local / "codex-resources/bwrap"
+        package = self.home / "package"
+        for path in self.tool_paths():
+            if path in (cli, host, sandbox):
+                member = package / path.relative_to(local)
+                member.parent.mkdir(parents=True, exist_ok=True)
+                self.fake(member, f'test "${{0##*/}}" = "{path.name}"\n' + r"""
+                    echo "${0##*/} $*" >> "$HOME/versions"
+                    test "${0##*/}" != "$BROKEN"
+                """)
+            else:
+                path.symlink_to("/bin/true")
+        subprocess.run(["tar", "czf", self.home / "package.tar.gz", "bin", "codex-resources"],
+                       cwd=package, check=True)
+        self.fake("curl", r"""
+            echo "$*" >> "$HOME/fetch"
+            [[ $* == *openai/codex/releases/*/codex-package-x86_64-unknown-linux-musl.tar.gz* ]]
+            cp "$HOME/package.tar.gz" "${!#}"
+        """)
+        self.fake("sha256sum", r"""
+            test "$1" = --check
+            read -r digest path
+            test "${#digest}" = 64
+            test -z "$CORRUPT"
+        """)
+
+        def run(mode="apply", ok=True, **env):
+            result = subprocess.run(["bash", SCRIPTS / "tools.sh", mode], env=self.env | env,
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return result.stdout.splitlines()
+
+        fetch = self.home / "fetch"
+        sandbox.parent.rmdir()
+        self.assertIn("changed", run("check"))
+        self.assertFalse(sandbox.parent.exists())
+        self.assertFalse(fetch.exists())
+        self.assertFalse(cli.exists())
+        run(ok=False, CORRUPT="yes")
+        for path in (cli, host, sandbox):
+            self.assertFalse(path.exists())
+        self.assertIn("changed", run())
+        versions = (self.home / "versions").read_text().splitlines()
+        for command in ("codex --version", "codex-code-mode-host --help", "bwrap --version"):
+            self.assertIn(command, versions)
+        fetch.unlink()
+        for mode in ("check", "apply"):
+            self.assertNotIn("changed", run(mode))
+        run(ok=False, BROKEN=host.name)
+        run(ok=False, BROKEN=sandbox.name)
+        self.assertFalse(fetch.exists())
+
+        original = cli.stat().st_ino
+        for missing in ((host, sandbox), (host,), (sandbox,)):
+            for path in missing:
+                path.unlink()
+            self.assertIn("changed", run("check"))
+            self.assertFalse(fetch.exists())
+            for path in missing:
+                self.assertFalse(path.exists())
+            self.assertIn("changed", run())
+            self.assertEqual(cli.stat().st_ino, original)
+            for path in missing:
+                self.assertTrue(os.access(path, os.X_OK))
+            fetch.unlink()
+
+        cli.unlink()
+        host.unlink()
+        sandbox.unlink()
+        self.fake(cli, "exit 0")
+        before = cli.read_bytes()
+        run(ok=False)
+        self.assertEqual(cli.read_bytes(), before)
+        self.assertFalse(host.exists())
+        self.assertFalse(sandbox.exists())
+        shutil.copyfile(package / "bin/codex", cli)
+        self.fake(sandbox, "exit 0")
+        run(ok=False)
+        self.assertFalse(host.exists())
+
+    def test_codex_rejects_unsafe_layouts_before_download(self):
+        local = self.home / ".local"
+        cli = local / "bin/codex"
+        host = local / "bin/codex-code-mode-host"
+        sandbox = local / "codex-resources/bwrap"
+        cli.parent.mkdir(parents=True)
+        sandbox.parent.mkdir()
+        self.fake("curl", 'touch "$HOME/fetch"; exit 1')
+        self.fake("binary", "exit 0")
+
+        def reject(path):
+            for mode in ("check", "apply"):
+                result = subprocess.run(["bash", SCRIPTS / "tools.sh", mode], env=self.env,
+                                        capture_output=True, text=True, timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(str(path), result.stderr)
+                self.assertFalse((self.home / "fetch").exists())
+
+        for helper in (host, sandbox):
+            self.fake(helper, "exit 0")
+            reject(helper)
+            helper.unlink()
+        cli.symlink_to(self.home / "binary")
+        reject(cli)
+        self.assertTrue(cli.is_symlink())
+        cli.unlink()
+        self.fake(cli, "exit 0")
+        for helper in (host, sandbox):
+            helper.symlink_to(self.home / "binary")
+            reject(helper)
+            self.assertTrue(helper.is_symlink())
+            helper.unlink()
+        moved = cli.parent.rename(self.home / "other")
+        cli.parent.symlink_to(moved)
+        reject(cli.parent)
+        self.assertEqual(list(moved.iterdir()), [moved / "codex"])
+        self.assertEqual(cli.read_bytes(), (self.home / "binary").read_bytes())
+        cli.parent.unlink()
+        moved.rename(cli.parent)
+        sandbox.parent.rmdir()
+        sandbox.parent.touch()
+        reject(sandbox.parent)
+        sandbox.parent.unlink()
+        sandbox.parent.symlink_to(self.home)
+        reject(sandbox.parent)
+        self.assertFalse((self.home / "bwrap").exists())
 
     def test_linter_downloads(self):
         tools = SCRIPTS / "tools.sh"
@@ -560,10 +693,9 @@ else:
     def test_corral_install_and_retry(self):
         local = self.home / ".local/bin"
         pony = self.home / ".local/share/ponyup/bin"
-        for folder in (local, pony):
-            folder.mkdir(parents=True)
-        for tool in ("codex", "agy", "claude", "actionlint", "gitleaks"):
-            (local / tool).symlink_to("/bin/true")
+        for path in self.tool_paths():
+            if path.parent != pony:
+                path.symlink_to("/bin/true")
         for tool in ("ponyup", "corral"):
             (local / tool).symlink_to("/bin/false")
         (pony / "ponyc").symlink_to("/bin/true")

@@ -5,7 +5,15 @@ bin=$HOME/.local/bin
 pony=$HOME/.local/share/ponyup/bin
 export PATH="$bin:$pony:$PATH"
 
-for path in "$bin"/{codex,agy,claude,actionlint,gitleaks} "$pony"/{ponyup,ponyc,corral}; do
+resources=$HOME/.local/codex-resources
+codex_files=(bin/codex bin/codex-code-mode-host codex-resources/bwrap)
+if [[ -L $resources || ( -e $resources && ! -d $resources ) ]]; then
+  echo "Expected a directory at $resources. Symlinks are unsupported." >&2
+  exit 1
+fi
+
+for path in "$bin"/{codex,codex-code-mode-host,agy,claude,actionlint,gitleaks} \
+            "$resources/bwrap" "$pony"/{ponyup,ponyc,corral}; do
   if [[ -e $path || -L $path ]] && [[ ! -f $path || ! -x $path ]]; then
     echo "Expected an executable at $path" >&2
     exit 1
@@ -27,28 +35,62 @@ if [[ -f $bin/corral && -x $bin/corral && ! $bin/corral -ef $corral ]]; then
   exit 1
 fi
 
+install_codex=false
+if [[ ! -x $bin/codex || ! -x $bin/codex-code-mode-host || ! -x $resources/bwrap ]]; then
+  # Codex locates bubblewrap relative to the resolved CLI path.
+  for path in "$bin" "$bin/codex" "$bin/codex-code-mode-host" "$resources/bwrap"; do
+    if [[ -L $path ]]; then
+      echo "Cannot install Codex components through the symlink at $path." >&2
+      exit 1
+    fi
+  done
+  for path in "$bin/codex-code-mode-host" "$resources/bwrap"; do
+    if [[ ! -e $bin/codex && -e $path ]]; then
+      echo "Found $path without $bin/codex. Check the existing installation." >&2
+      exit 1
+    fi
+  done
+  install_codex=true
+fi
+
 new_corral=false
 cleanup() {
   if [[ $new_corral == true && -L $corral ]]; then rm -- "$corral"; fi
   if [[ -f $work/download ]]; then rm -- "$work/download"; fi
   if [[ -f $work/actionlint ]]; then rm -- "$work/actionlint"; fi
   if [[ -f $work/gitleaks ]]; then rm -- "$work/gitleaks"; fi
+  local file
+  for file in "${codex_files[@]}"; do
+    if [[ -f $work/$file ]]; then rm -- "$work/$file"; fi
+  done
+  if [[ -d $work/bin ]]; then rmdir "$work/bin"; fi
+  if [[ -d $work/codex-resources ]]; then rmdir "$work/codex-resources"; fi
   rmdir "$work"
 }
 
 if [[ $mode == apply ]]; then
   mkdir -p "$bin"
-  work=$(mktemp -d)
+  work=$(mktemp -d "$HOME/.local/.tools.XXXXXXXX")
   trap cleanup EXIT
 fi
 
-if [[ ! -x $bin/codex ]]; then
+if [[ $install_codex == true ]]; then
   echo changed
   if [[ $mode == apply ]]; then
-    fetch https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-x86_64-unknown-linux-musl.tar.gz \
-      ce7f935d57c42f85e579062da33705e99bd1f88dd174d2abd866db077e63d22c
-    tar xzf "$work/download" -C "$work" codex-x86_64-unknown-linux-musl
-    mv "$work/codex-x86_64-unknown-linux-musl" "$bin/codex"
+    fetch https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-package-x86_64-unknown-linux-musl.tar.gz \
+      5723c51c71532ed4b14f842a1378b1662ec893164613f639aa61a6bdb13248e9
+    tar xzf "$work/download" -C "$work" "${codex_files[@]}"
+    # Check the whole set before adding anything. The CLI and its helpers must match.
+    for file in "${codex_files[@]}"; do
+      if [[ -e $HOME/.local/$file ]] && ! cmp -s "$work/$file" "$HOME/.local/$file"; then
+        echo "Cannot repair Codex. $HOME/.local/$file differs from the pinned package." >&2
+        exit 1
+      fi
+    done
+    mkdir -p "$resources"
+    for file in "${codex_files[@]}"; do
+      if [[ ! -e $HOME/.local/$file ]]; then ln -T "$work/$file" "$HOME/.local/$file"; fi
+    done
   fi
 fi
 
@@ -140,6 +182,8 @@ if [[ $mode == apply ]]; then
     "$corral" version
   fi
   codex --version
+  "$bin/codex-code-mode-host" --help >/dev/null
+  "$resources/bwrap" --version
   claude --version
   agy --version
   actionlint -version
