@@ -235,12 +235,13 @@ if name == 'claude':
     args += ['--profile', 'pony']
 log = pathlib.Path.home() / (name + '.log')
 if '--dry-run' in sys.argv:
-    if (log.parent / 'edited').exists():
-        print((log.parent / 'edited').read_text())
+    if (log.parent / (name + '.edited')).exists():
+        print((log.parent / (name + '.edited')).read_text())
     else:
         print('  up to date: x' if log.exists() else '  copy: x')
 else:
     assert sys.argv[1:] == args
+    (log.parent / (name + '.edited')).unlink(missing_ok=True)
     with log.open('a') as output:
         output.write('installed')
 """)
@@ -275,14 +276,32 @@ else:
         second = run("apply")
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertNotIn("changed", second.stdout)
-        for message in ("  replace settings: x", "  replace managed preferences: x",
-                        "  skip (existing path): x", "Claude Code: skip (blocked skills directory): x"):
-            (self.home / "edited").write_text(message)
+        for name, message in (("llm-skills", "Claude Code: skip (blocked skills directory): x"),
+                              ("claude", "  skip (existing path): x")):
+            edited = self.home / f"{name}.edited"
+            edited.write_text(message)
             for mode in ("check", "apply"):
                 with self.subTest(message=message, mode=mode):
                     self.assertNotEqual(run(mode).returncode, 0)
-        for name in ("llm-skills", "claude"):
+                    self.assertEqual(edited.read_text(), message)
+            edited.unlink()
             self.assertEqual((self.home / f"{name}.log").read_text(), "installed")
+
+        edited = self.home / "claude.edited"
+        for message in ("  replace settings: x", "  replace managed preferences: x"):
+            with self.subTest(message=message):
+                edited.write_text(message)
+                preview = run("check")
+                self.assertEqual(preview.returncode, 0, preview.stderr)
+                self.assertIn("changed", preview.stdout.splitlines())
+                self.assertEqual(edited.read_text(), message)
+                applied = run("apply")
+                self.assertEqual(applied.returncode, 0, applied.stderr)
+                self.assertIn("changed", applied.stdout.splitlines())
+                self.assertFalse(edited.exists())
+                repeat = run("apply")
+                self.assertEqual(repeat.returncode, 0, repeat.stderr)
+                self.assertNotIn("changed", repeat.stdout.splitlines())
 
     def test_revoked_key_stops_provisioning(self):
         with self.known.open("a") as known:

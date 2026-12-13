@@ -28,7 +28,7 @@ for repo in "${repos[@]}"; do
   (
     cd "$repo"
     preview=$(python3 install.py --dry-run "${args[@]}")
-    if grep -Eq '(^  |: )skip [(]|^  replace (settings|managed preferences):' <<< "$preview"; then
+    if grep -Eq '(^  |: )skip [(]' <<< "$preview"; then
       echo "Resolve conflicting files reported by $repo/install.py --dry-run" >&2
       exit 1
     fi

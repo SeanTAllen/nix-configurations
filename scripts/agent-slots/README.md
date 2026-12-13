@@ -42,6 +42,8 @@ scripts/agent-slots/provision --guest agent-host-4a
 
 Both modes skip the privileged host steps. They need a previously verified guest key. The preview checks for executable files and runs the installer preview in each existing checkout. Only the apply step runs the tools to check their versions.
 
-Ansible installs missing tools and uses dedicated checkouts in `~/.local/share/agent-sync`. It leaves existing versions and Git revisions in place. It stops on conflicting SSH files, conflicting Git settings or a proposed replacement of existing CLI settings. Resolve the conflict on the guest before running the command again.
+Ansible installs missing tools and uses dedicated checkouts in `~/.local/share/agent-sync`. It leaves existing versions and Git revisions in place. The installers in `SeanTAllen/claude` and `ponylang/llm-skills` define the shared settings and skills. Provisioning restores the values they manage. Make changes in the source repositories. Provisioning can overwrite edits you make on an individual guest.
+
+Provisioning stops if an installer reports a path it would skip or if SSH files or Git settings conflict. Resolve the conflict on the guest before running the command again.
 
 Sign in to the CLIs separately on each new guest. Run `codex login --device-auth`, `claude auth login --claudeai`, `agy login --no-browser` and `gh auth login --hostname github.com --git-protocol ssh --web`. Skip SSH key uploads. The GitHub CLI may store its token in plaintext when the guest has no system credential store. Keep browser codes private.
