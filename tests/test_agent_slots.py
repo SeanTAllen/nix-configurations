@@ -346,6 +346,154 @@ class Provision(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             settings("check")
 
+    def test_guest_workspace(self):
+        source = self.home / "source"
+        code = self.home / "code"
+        scratch = self.home / "tmp"
+        pony = code / "ponylang"
+        compiler = pony / "ponyc"
+        personal = code / "seantallen"
+        env = dict(self.env, GIT_ALLOW_PROTOCOL="ssh", GIT_SSH_VARIANT="ssh",
+                   GIT_SSH_COMMAND=str(self.home / "upload"))
+        self.fake("upload", """
+            echo "$*" >> "$HOME/requests"
+            exec git-upload-pack "$HOME/source"
+        """)
+
+        def git(path, *args):
+            return subprocess.check_output(["git", "-C", path, *args],
+                                           env=env, text=True).strip()
+
+        def workspace(mode, ok=True):
+            result = subprocess.run(["bash", SCRIPTS / "workspace.sh", mode], cwd=self.home,
+                                    env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return result.stdout.splitlines() if ok else result.stderr
+
+        source.mkdir()
+        git(source, "init", "-q", "-b", "trunk")
+        git(source, "config", "--global", "clone.defaultRemoteName", "upstream")
+        requests = self.home / "requests"
+        self.assertIn("changed", workspace("check"))
+        for path in (scratch, code, requests):
+            self.assertFalse(path.exists())
+
+        code.symlink_to(source)
+        for mode in ("check", "apply"):
+            self.assertIn(str(code), workspace(mode, ok=False))
+        self.assertFalse((source / "ponylang").exists())
+        code.unlink()
+        rewrite = "url.ssh://unexpected/.insteadOf"
+        git(source, "config", "--global", rewrite, "git@github.com:")
+        for mode in ("check", "apply"):
+            self.assertIn("Unexpected Git URL rewrite", workspace(mode, ok=False))
+        self.assertFalse(requests.exists())
+        git(source, "config", "--global", "--unset", rewrite)
+        self.assertIn("Expected HEAD to name a local commit", workspace("apply", ok=False))
+        self.assertEqual(list(pony.iterdir()), [])
+        (source / "example").write_text("initial")
+        git(source, "add", "example")
+        git(source, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+            "commit", "-qm", "initial")
+        real_git = shutil.which("git")
+        self.fake("git", f"""
+            {shlex.quote(real_git)} "$@"
+            if [[ $1 == clone ]]; then echo interrupted >&2; exit 1; fi
+        """)
+        self.assertIn("Could not clone git@github.com:ponylang/", workspace("apply", ok=False))
+        self.assertEqual(list(pony.iterdir()), [])
+        self.fake("git", f"""
+            {shlex.quote(real_git)} "$@"
+            if [[ $1 == clone ]]; then
+                stage="${{!#}}"
+                mkdir "${{stage%.clone.*}}"
+            fi
+        """)
+        self.assertIn("Cannot install the checkout", workspace("apply", ok=False))
+        conflict, = pony.iterdir()
+        conflict.rmdir()
+        (self.home / "git").unlink()
+        self.assertIn("changed", workspace("apply"))
+        self.assertTrue(scratch.is_dir())
+        self.assertEqual(len(list(pony.iterdir())), 51)
+        self.assertEqual(list(personal.iterdir()), [personal / "agent-skills"])
+        for org, parent in (("ponylang", pony), ("SeanTAllen", personal)):
+            for repo in parent.iterdir():
+                self.assertEqual(git(repo, "remote", "get-url", "origin"),
+                                 f"git@github.com:{org}/{repo.name}.git")
+                self.assertEqual((repo / "example").read_text(), "initial")
+        self.assertEqual(git(compiler, "branch", "--show-current"), "trunk")
+        git(compiler, "switch", "-qc", "work")
+        (compiler / "example").write_text("edited")
+        (compiler / "untracked").touch()
+        (scratch / "keep").touch()
+        requests.unlink()
+        for mode in ("check", "apply"):
+            self.assertEqual(workspace(mode), [])
+        self.assertFalse(requests.exists())
+        skills = pony / "llm-skills"
+        saved = self.home / "saved"
+        metadata = skills / ".git"
+        metadata.rename(saved)
+        metadata.symlink_to(saved)
+        for mode in ("check", "apply"):
+            self.assertIn(str(skills), workspace(mode, ok=False))
+            self.assertTrue(metadata.is_symlink())
+        metadata.unlink()
+        saved.rename(metadata)
+        skills.rename(saved)
+        for target in (saved, self.home / "absent"):
+            skills.symlink_to(target)
+            for mode in ("check", "apply"):
+                self.assertIn(str(skills), workspace(mode, ok=False))
+                self.assertTrue(skills.is_symlink())
+            skills.unlink()
+        skills.touch()
+        self.assertIn(str(skills), workspace("check", ok=False))
+        skills.unlink()
+        self.assertIn("changed", workspace("check"))
+        self.assertFalse(skills.exists())
+        self.assertIn("changed", workspace("apply"))
+        self.assertEqual(len(requests.read_text().splitlines()), 1)
+        self.assertTrue((skills / "example").is_file())
+        self.assertEqual(git(compiler, "branch", "--show-current"), "work")
+        self.assertEqual((compiler / "example").read_text(), "edited")
+        self.assertTrue((compiler / "untracked").exists())
+        self.assertTrue((scratch / "keep").exists())
+        scratch.rename(self.home / "old-tmp")
+        self.assertIn("changed", workspace("apply"))
+        self.assertTrue(scratch.is_dir())
+        self.assertEqual(len(requests.read_text().splitlines()), 1)
+        git(compiler, "config", "core.worktree", str(source))
+        self.assertIn(f"Expected a standalone Git checkout at {compiler}",
+                      workspace("apply", ok=False))
+        git(compiler, "config", "--unset", "core.worktree")
+        git(compiler, "config", "core.bare", "true")
+        self.assertIn(str(compiler), workspace("check", ok=False))
+        git(compiler, "config", "core.bare", "false")
+        git(compiler, "config", rewrite, "git@github.com:")
+        self.assertIn(str(compiler), workspace("check", ok=False))
+        git(compiler, "config", "--unset", rewrite)
+        git(compiler, "symbolic-ref", "HEAD", "refs/heads/unborn")
+        self.assertIn(str(compiler), workspace("apply", ok=False))
+        git(compiler, "config", "remote.origin.promisor", "true")
+        (compiler / ".git/refs/heads/unborn").write_text("1" * 40 + "\n")
+        self.assertIn(str(compiler), workspace("check", ok=False))
+        self.assertEqual(len(requests.read_text().splitlines()), 1)
+        git(compiler, "symbolic-ref", "HEAD", "refs/heads/work")
+        url = "git@github.com:ponylang/ponyc.git"
+        git(compiler, "remote", "set-url", "origin", "wrong")
+        for mode in ("check", "apply"):
+            error = workspace(mode, ok=False)
+            self.assertIn(f"Expected origin {url} at {compiler}", error)
+            self.assertNotIn("wrong", error)
+        self.assertEqual(git(compiler, "remote", "get-url", "origin"), "wrong")
+        git(compiler, "config", f"url.{url}.insteadOf", "wrong")
+        self.assertEqual(git(compiler, "remote", "get-url", "origin"), url)
+        for mode in ("check", "apply"):
+            self.assertIn(str(compiler), workspace(mode, ok=False))
+        self.assertEqual(git(compiler, "config", "remote.origin.url"), "wrong")
+
     def test_guest_identity_before_secrets(self):
         self.fake("hostname", "echo agent-host-4b")
         self.fake("systemd-detect-virt", "echo lxc")
