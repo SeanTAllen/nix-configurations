@@ -29,6 +29,80 @@ if grep -Eq 'Check the SSH directory|private-fixture|Install the two identities'
   exit 1
 fi
 test -z "$(ls -A "$dir/home/.ssh")"
+config=$dir/home/.config
+test ! -e "$config"
+ansible-playbook --list-tasks -i agent-host-4b, "$playbook" > "$dir/tasks"
+awk '
+  /Verify the guest before sending credentials/ { verify = NR }
+  /Check the SSH directory/ { owner = NR }
+  /Set permissions on the user configuration directory/ { config = NR }
+  /Set the Pony Git identity/ { git = NR }
+  END { exit !(verify && verify < owner && owner < config && config < git) }
+' "$dir/tasks"
+
+cat > "$dir/config.yml" <<YAML
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    home: "$dir/home"
+    ssh_dir:
+      stat:
+        uid: $(id -u)
+  tasks:
+    - ansible.builtin.import_tasks: $PWD/scripts/agent-slots/config.yml
+YAML
+
+config_play() (
+  umask 002
+  ansible-playbook -i localhost, "$dir/config.yml" "$@" > "$dir/config.log" 2>&1
+)
+
+reject_config() {
+  if config_play "$@"; then
+    echo 'Accepted an unsafe configuration directory' >&2
+    exit 1
+  fi
+  grep -Fq '.config must be a real directory owned by the guest user.' "$dir/config.log"
+}
+
+config_play --check
+grep -q 'changed=1 ' "$dir/config.log"
+test ! -e "$config"
+config_play
+test "$(stat -c %a "$config")" = 700
+config_play
+grep -q 'changed=0 ' "$dir/config.log"
+test "$(stat -c %a "$config")" = 700
+
+echo keep > "$config/child"
+chmod 664 "$config/child"
+chmod 771 "$config"
+config_play --check
+grep -q 'changed=1 ' "$dir/config.log"
+test "$(stat -c %a "$config")" = 771
+config_play
+test "$(stat -c %a "$config")" = 751
+test "$(stat -c %a "$config/child")" = 664
+test "$(cat "$config/child")" = keep
+config_play
+grep -q 'changed=0 ' "$dir/config.log"
+chmod 777 "$config"
+reject_config -e '{"ssh_dir":{"stat":{"uid":-1}}}'
+test "$(stat -c %a "$config")" = 777
+config_play
+test "$(stat -c %a "$config")" = 755
+mv "$config" "$dir/target"
+chmod 777 "$dir/target"
+ln -s "$dir/target" "$config"
+reject_config
+test -L "$config"
+test "$(stat -c %a "$dir/target")" = 777
+unlink "$config"
+echo keep > "$config"
+reject_config
+test "$(cat "$config")" = keep
+unlink "$config"
 
 cat > "$dir/test.yml" <<YAML
 - hosts: localhost

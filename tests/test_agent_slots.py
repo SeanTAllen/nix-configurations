@@ -999,7 +999,7 @@ PYTHON
                      "cloud-image-utils", "netpbm", "libarchive-tools", "bzip2",
                      "procps", "iproute2", "openssh-client", "docker.io", "docker-cli",
                      "docker-buildx", "python-is-python3", "python3-venv", "shellcheck",
-                     "valgrind", "strace", "lsof", "man-db", "manpages", "time",
+                     "valgrind", "strace", "lsof", "htop", "man-db", "manpages", "time",
                      "bind9-dnsutils", "zip", "tree", "fd-find"):
             self.assertIn(tool, (self.home / "packages").read_text().split())
         for service in ("tailscaled", "docker"):

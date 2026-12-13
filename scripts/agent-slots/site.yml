@@ -34,6 +34,9 @@
     - name: Install scoped SSH credentials
       ansible.builtin.import_tasks: ssh.yml
 
+    - name: Prepare the user configuration directory
+      ansible.builtin.import_tasks: config.yml
+
     - name: Set the Pony Git identity and initial branch
       ansible.builtin.script:
         cmd: "git-config.sh {{ 'check' if ansible_check_mode else 'apply' }}"
