@@ -2,6 +2,7 @@
 
 NixOS configurations for my machines.
 
+- [agent-host-4](hosts/agent-host-4/configuration.nix) — Minisforum MS-A2, a headless Incus host for persistent coding agent containers.
 - [dolly](hosts/x1e/README.md) — ThinkPad X1 Extreme Gen 3. niri with Dux, Incus for development environments.
 - [pony-services](hosts/pony-services/zulip/README.md) — System76 Galago Pro (galp3), a headless machine that hosts Zulip and schedules nightly GitHub Actions runs.
 - [pony-warren](hosts/pony-warren/README.md) — System76 Meerkat (meer4), a headless Incus host for Pony development. Its guests can connect to the LAN and internet through the host. Guests using the default profile cannot communicate directly over the bridge. They use the host for DNS and DHCP.
