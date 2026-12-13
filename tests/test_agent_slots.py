@@ -53,15 +53,45 @@ class Provision(unittest.TestCase):
         self.fake("incus", r"""
             echo "$1 $2" >> "$HOME/log"
             case "$1" in
-              list) test -z "$BAD_LIST"; echo agent-host-4a; if [[ -f $HOME/new ]]; then echo agent-host-4b; fi ;;
+              profile) test "$*" = "profile device list default"; echo "$PROFILE_DEVICE" ;;
+              list)
+                test -z "$BAD_LIST"
+                if [[ $5 == P ]]; then
+                  if [[ $6 != "^$(cat "$HOME/target")$" ]]; then printf 'default\ndefault\n'; exit; fi
+                  echo "${PROFILES:-default}"
+                  exit
+                fi
+                echo agent-host-4a; if [[ -f $HOME/new ]]; then echo agent-host-4b; fi ;;
               launch) test "$2" = images:debian/13/cloud; touch "$HOME/new" ;;
+              config)
+                test "$2" = device
+                case "$3" in
+                  list) test -z "$BAD_DEVICES"; if [[ -f $HOME/$4.kvm ]]; then echo kvm; fi ;;
+                  add)
+                    test -z "$BAD_ADD"
+                    echo "$*" >> "$HOME/log"
+                    printf '%s\n' "type=$6" "${@:7}" > "$HOME/$4.kvm" ;;
+                  get) test "$5" = kvm; sed -n "s|^$6=||p" "$HOME/$4.kvm" ;;
+                  *) exit 7 ;;
+                esac ;;
               exec)
                 if [[ -t 0 ]]; then echo "Incus inherited tty" >&2; exit 6; fi
                 case "$5" in
-                  cloud-init) test -z "$BAD_CLOUD" ;;
+                  cloud-init) test -z "$BAD_CLOUD"; echo "$2" > "$HOME/target" ;;
+                  test)
+                    test "$8" = /dev/kvm
+                    case "$7" in
+                      -e) test -z "$OCCUPIED" ;;
+                      -L) test -z "$DANGLING" ;;
+                      *) exit 9 ;;
+                    esac ;;
+                  /usr/sbin/runuser)
+                    test "${*:6:7}" = "-u sean -- bash -eo pipefail -c"
+                    echo probe >> "$HOME/log"
+                    test -z "$BAD_PROBE" ;;
                   cat) echo "ssh-ed25519 ${NEW_PIN:-$PIN} guest" ;;
                   bash)
-                    if [[ $6 == -c ]]; then echo packages >> "$HOME/log"; fi
+                    if [[ $6 == -c ]]; then echo packages >> "$HOME/log"; test -z "$BAD_PACKAGES"; fi
                     test -z "$BAD_GUEST" ;;
                   *) exit 9 ;;
                 esac ;;
@@ -139,10 +169,52 @@ class Provision(unittest.TestCase):
                 self.assertNotIn("launch", log)
                 self.assertEqual(self.known.read_bytes(), before)
         changed = self.invoke(A, ok=False, NEW_PIN=self.hostkey)
+        self.assertNotIn("config device", changed)
         self.assertNotIn("packages", changed)
         self.assertNotIn("decrypt", changed)
         self.known.write_text(self.known.read_text().replace(HOST + " ", "missing "))
         self.assertEqual(self.invoke(B, ok=False), "")
+
+    def test_kvm_device_per_slot(self):
+        denied = self.invoke(B, ok=False, PROFILE_DEVICE="kvm")
+        self.assertNotIn("launch", denied)
+        for slot in (B, A):
+            log = self.invoke(slot)
+            self.assertIn(f"config device add {slot} kvm unix-char source=/dev/kvm "
+                          "path=/dev/kvm uid=1000 mode=0600 required=false", log)
+            repeat = self.invoke(slot)
+            self.assertNotIn("config device add", repeat)
+            self.assertIn("packages", repeat)
+
+    def test_refuse_kvm_conflicts_before_packages(self):
+        for flag in ("BAD_DEVICES", "OCCUPIED", "DANGLING"):
+            with self.subTest(flag=flag):
+                log = self.invoke(A, ok=False, **{flag: "1"})
+                self.assertNotIn("packages", log)
+                self.assertNotIn("decrypt", log)
+        for conflict in (dict(PROFILES='"default\nother"'), dict(PROFILE_DEVICE="kvm")):
+            with self.subTest(conflict=conflict):
+                log = self.invoke(A, ok=False, **conflict)
+                self.assertNotIn("config device add", log)
+                self.assertNotIn("packages", log)
+        for conflict in (dict(BAD_PACKAGES="1"), dict(BAD_ADD="1")):
+            with self.subTest(conflict=conflict):
+                log = self.invoke(A, ok=False, **conflict)
+                self.assertNotIn("config device add", log)
+                self.assertNotIn("probe", log)
+                self.assertNotIn("decrypt", log)
+        failed = self.invoke(A, ok=False, BAD_PROBE="1")
+        self.assertNotIn("decrypt", failed)
+        self.assertIn("probe", self.invoke(A))
+        device = self.home / f"{A}.kvm"
+        original = device.read_text()
+        for setting in original.splitlines():
+            with self.subTest(setting=setting):
+                wrong = original.replace(setting, setting + "-other")
+                device.write_text(wrong)
+                log = self.invoke(A, ok=False)
+                self.assertNotIn("packages", log)
+                self.assertEqual(device.read_text(), wrong)
 
     def test_pinned_absent_guest_is_not_recreated(self):
         with self.known.open("a") as known:
@@ -159,6 +231,9 @@ class Provision(unittest.TestCase):
         log = self.invoke(A, "--check")
         self.assertNotIn("exec", log)
         self.assertIn(f"play {A}, --check", log)
+        guest = self.invoke(A, "--guest")
+        self.assertIn(f"play {A}, ", guest)
+        self.assertNotIn("exec", guest)
         self.assertFalse((self.home / "options").exists())
 
     def test_wrong_decrypted_identity_never_reaches_guest(self):
@@ -362,7 +437,7 @@ else:
         self.assertNotIn(b"changed", subprocess.check_output(["bash", tools, "apply"], env=self.env))
         self.assertEqual((self.home / "fetch").read_text(), "download\n")
 
-    def test_bootstrap_checks_active_admin_key(self):
+    def test_bootstrap_access_and_vm_probe(self):
         script = (SCRIPTS / "host.sh").read_text()
         script = script.replace("/home/sean/.ssh/authorized_keys", '"$HOME/authorized_keys"')
         script = script.replace(". /etc/os-release", "ID=debian; VERSION_ID=13")
@@ -372,10 +447,13 @@ else:
         self.fake("systemctl", "exit 0")
         self.fake("incus", r"""
             case "$1" in
-              list) echo agent-host-4a ;;
+              list) if [[ $5 == P ]]; then test "$6" = "^agent-host-4a$"; echo default; else echo agent-host-4a; fi ;;
+              profile) exit 0 ;;
+              config) if [[ $3 == add ]]; then echo added; else test "$3" = list; fi ;;
               exec)
                 case "$5" in
-                  cloud-init) exit 0 ;;
+                  cloud-init|test) exit 0 ;;
+                  /usr/sbin/runuser) shift 5; exec runuser "$@" ;;
                   cat) echo "ssh-ed25519 $PIN" ;;
                   bash) export GUEST=$2; shift 4; exec "$@" ;;
                   *) exit 9 ;;
@@ -383,13 +461,78 @@ else:
               *) exit 8 ;;
             esac
         """)
-        for prefix, valid in [("", True), ("# ", False), ("ssh-ed25519 other ", False)]:
-            (self.home / "authorized_keys").write_text(f"{prefix}ssh-ed25519 {self.key} admin\n")
-            result = subprocess.run(["bash", "-c", script, "bash", A, self.key,
-                                     "echo packages", self.key], env=self.env,
+        self.fake("runuser", r"""
+            test "$1 $2 $3" = "-u sean --"
+            shift 3
+            export PROBE_USER=sean
+            exec "$@"
+        """)
+
+        for tool in ("qemu-img", "expect", "xz", "bsdtar", "bunzip2", "rsync", "scp",
+                     "curl", "genisoimage", "cloud-localds", "pnmtopng", "pgrep", "pkill", "ss"):
+            self.fake(tool, "exit 1")
+        self.fake("stat", r"""
+            test "$*" = "-c %u:%a /dev/null"
+            echo "${NODE_MODE:-1000:600}"
+        """)
+        self.env["TEST_PYTHON"] = shutil.which("python3")
+        self.fake("python3", r"""
+            test "$1 $2" = "-I -c"
+            exec "$TEST_PYTHON" -I - "$3" <<'PYTHON'
+import fcntl, os, sys
+
+def ioctl(fd, request):
+    assert request == 0xAE00
+    assert os.path.samestat(os.fstat(fd), os.stat("/dev/null"))
+    assert fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDWR
+    return int(os.environ.get("KVM_API", "12"))
+
+fcntl.ioctl = ioctl
+exec(sys.argv[1])
+PYTHON
+        """)
+        for vm in ("qemu-system-x86_64", "qemu-system-i386"):
+            self.fake(vm, r"""
+                test "$PROBE_USER" = sean
+                test "$*" = "-accel kvm -S -nodefaults -display none -monitor stdio"
+                read -r command
+                test "$command" = quit
+                echo "${0##*/}" >> "$HOME/probes"
+                test "$FAIL_VM" != "${0##*/}"
+            """)
+
+        def run(source, ok=True, packages="echo packages", **env):
+            result = subprocess.run(["bash", "-c", source, "bash", A, self.key,
+                                     packages, self.key], env=self.env | env,
                                     text=True, capture_output=True, timeout=5)
-            self.assertEqual(result.returncode == 0, valid, result.stderr)
-            self.assertEqual("packages" in result.stdout, valid)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return result
+
+        script = script.replace("/dev/kvm", "/dev/null")
+        keys = self.home / "authorized_keys"
+        for prefix in ("# ", "ssh-ed25519 other "):
+            keys.write_text(f"{prefix}ssh-ed25519 {self.key} admin\n")
+            rejected = run(script, ok=False)
+            self.assertNotIn("packages", rejected.stdout)
+            self.assertNotIn("added", rejected.stdout)
+        keys.write_text(f"ssh-ed25519 {self.key} admin\n")
+        self.assertNotIn("added", run(script, ok=False, packages="exit 1").stdout)
+        missing = run(script.replace("pnmtopng", "absent-vm-tool"), ok=False)
+        self.assertIn("Missing VM tool: absent-vm-tool", missing.stderr)
+        wrong = run(script.replace("-c /dev/null", "-c " + str(keys)), ok=False)
+        self.assertIn("owned by UID 1000", wrong.stderr)
+        self.assertFalse((self.home / "probes").exists())
+        for invalid in (dict(NODE_MODE="1000:666"), dict(NODE_MODE="0:600"),
+                        dict(KVM_API="11"), dict(FAIL_VM="qemu-system-x86_64"),
+                        dict(FAIL_VM="qemu-system-i386")):
+            with self.subTest(probe=invalid):
+                result = run(script, ok=False, **invalid)
+                if "FAIL_VM" in invalid:
+                    self.assertIn(invalid["FAIL_VM"] + " probe failed with status 1", result.stderr)
+        (self.home / "probes").write_text("")
+        run(script)
+        self.assertEqual((self.home / "probes").read_text().splitlines(),
+                         ["qemu-system-x86_64", "qemu-system-i386"])
 
     def test_package_setup_and_tailnet_states(self):
         script = (SCRIPTS / "packages.sh").read_text()
@@ -473,6 +616,10 @@ else:
         self.assertNotIn("tailscale", packages)
         self.assertEqual(run("NeedsLogin", MISSING="1"),
                          ["update", "install", "update", "install", "up"])
+        for tool in ("qemu-system-x86", "qemu-utils", "expect", "genisoimage",
+                     "cloud-image-utils", "netpbm", "libarchive-tools", "bzip2",
+                     "procps", "iproute2", "openssh-client"):
+            self.assertIn(tool, (self.home / "packages").read_text().split())
         self.assertEqual(run("Running"), [])
 
 

@@ -31,6 +31,10 @@ Enter the host sudo password. The launcher uses Incus to create a missing guest 
 
 Full provisioning masks Debian’s `tmp.mount` so builds use the guest disk for `/tmp`. If the guest still uses a RAM mount, the launcher stops. This can happen on the first run for a new or existing guest. Wait until the guest is idle. Save any files you need from `/tmp`. A restart discards the contents of the RAM mount. Run `sudo incus restart NAME` on the host. Repeat full provisioning from the workstation. The launcher checks that `/tmp` uses the guest root filesystem and has mode `1777`.
 
+Full provisioning gives the selected guest access to the host’s KVM device. The guest account `sean` (UID 1000) owns `/dev/kvm` with mode `0600`. The guest can boot without the device, but provisioning requires working KVM. Enable hardware virtualization on the host before you run the command.
+
+For an existing guest, repeat full provisioning to add KVM and the tools for the Pony test VMs. The command checks the KVM API as `sean` and starts both x86-64 and i386 QEMU with hardware acceleration. Each process exits before it boots an operating system. The launcher requires the default profile alone and refuses a profile device named `kvm`. For an existing local `kvm` device, it checks the type, source, path, UID, mode and `required` setting. It stops on a mismatch.
+
 If a step fails, fix the reported problem and repeat the command. Start a stopped guest on the host with `sudo incus start NAME`. If the key changes, verify the new fingerprint through Incus before updating the workstation's entry. The launcher refuses to replace a missing guest that already has a trusted key.
 
 ## Check or configure an enrolled guest
