@@ -24,7 +24,7 @@ done
 
 for repo in "${repos[@]}"; do
   args=(--claude --codex --antigravity)
-  if [[ $repo == claude ]]; then args+=(--profile pony); fi
+  if [[ $repo == agent-skills ]]; then args+=(--profile pony); fi
   (
     cd "$repo"
     preview=$(python3 install.py --dry-run "${args[@]}")
