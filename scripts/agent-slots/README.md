@@ -19,6 +19,14 @@ SSH uses `~/.ssh/pony-agent-known_hosts` for GitHub and the five test machines o
 
 The launcher checks the key pairs in a private temporary directory under `/dev/shm`. Ansible installs the private keys on the guest with mode `0600`. Every agent that runs as `sean` on that guest can use these credentials. Keep the host admin private key and the age identity on the workstation.
 
+## Connect from Herdr
+
+Connect as `sean` to the guest name, such as `agent-host-4a`. Keep the private key on the machine that runs Herdr. Ansible grants access to the guests only.
+
+List one Ed25519 public key per line in [herdr.pub](herdr.pub). Include only the key type and base64 data. To move to another machine, add its key alongside the old key. Run `scripts/agent-slots/provision --guest NAME` for each existing guest. Test access from the new machine before you remove the old key and run the command again.
+
+To revoke all managed Herdr logins, empty `herdr.pub` and run `scripts/agent-slots/provision --guest NAME` for each guest. Ansible manages plain Ed25519 entries with the exact comment `sean-herdr` in the guest’s `~/.ssh/authorized_keys`. Check for manual copies with other comments or SSH options separately.
+
 ## Create or provision a guest
 
 From the repository root, run the following command in an interactive terminal.

@@ -278,6 +278,56 @@ class Provision(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("play", (self.home / "log").read_text())
 
+    def test_herdr_login_is_optional_and_distinct(self):
+        scripts = self.home / "scripts/agent-slots"
+        shutil.copytree(SCRIPTS, scripts)
+        admin = self.home / "modules/agent-host/admin.pub"
+        admin.parent.mkdir(parents=True)
+        shutil.copyfile(SCRIPTS.parents[1] / "modules/agent-host/admin.pub", admin)
+        self.fake("ansible-playbook", r"""
+            for arg; do
+                if [[ $arg == controller_dir=* ]]; then
+                    cp "${arg#*=}/herdr.pub" "$HOME/staged"
+                fi
+            done
+        """)
+        login = scripts / "herdr.pub"
+        staged = self.home / "staged"
+
+        def new_key(name):
+            pair = self.home / name
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", pair], check=True)
+            return " ".join(pair.with_suffix(".pub").read_text().split()[:2])
+
+        current, replacement = new_key("current"), new_key("replacement")
+        login.write_text(f"{current}\n{replacement}\n")
+
+        def run():
+            return subprocess.run([scripts / "provision", A, "--guest"],
+                                  capture_output=True, env=self.env, timeout=15)
+
+        self.assertEqual(run().returncode, 0)
+        self.assertEqual(staged.read_text().splitlines(),
+                         [current + " sean-herdr", replacement + " sean-herdr"])
+        staged.unlink()
+        login.unlink()
+        self.assertNotEqual(run().returncode, 0)
+        vault = self.home / ".config/pony-agents/keys"
+        for key in [admin, vault / "github.pub", vault / "homelab.pub"]:
+            login.write_text(current + "\n" + " ".join(key.read_text().split()[:2]) + "\n")
+            self.assertNotEqual(run().returncode, 0)
+        for invalid in ("ssh-ed25519 invalid", "ssh-rsa invalid", current,
+                        replacement + " comment", ""):
+            login.write_text(f"{current}\n{invalid}\n")
+            result = run()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"herdr.pub:2", result.stderr)
+            self.assertNotIn(current.encode(), result.stderr)
+        self.assertFalse(staged.exists())
+        login.write_text("")
+        self.assertEqual(run().returncode, 0)
+        self.assertEqual(staged.read_bytes(), b"")
+
     def test_git_preview_and_convergence(self):
         def settings(mode):
             return subprocess.check_output(["bash", SCRIPTS / "git-config.sh", mode],
