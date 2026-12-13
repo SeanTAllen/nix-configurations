@@ -69,7 +69,7 @@ cd /tmp/host-config
 test "$(git rev-parse HEAD)" = "$reviewed"
 ```
 
-Enable the Nix command and flakes in any installer shell used for evaluation or builds with `export NIX_CONFIG="experimental-features = nix-command flakes"`. Run all five [repository evaluations](../AGENTS.md) from a clean checkout of the reviewed host-only revision. On an x86_64 Linux builder at that same revision, evaluate the new target and build its system and disk installer. For a live build, run these commands from `/tmp/host-config`:
+Enable the Nix command and flakes in any installer shell used for evaluation or builds with `export NIX_CONFIG="experimental-features = nix-command flakes"`. Run all [repository evaluations](../AGENTS.md) from a clean checkout of the reviewed host-only revision. On an x86_64 Linux builder at that same revision, evaluate the new target and build its system and disk installer. For a live build, run these commands from `/tmp/host-config`:
 
 ```bash
 set -euo pipefail
@@ -144,7 +144,7 @@ ssh-to-age < installed.pub
 
 On the workstation add that age recipient and Sean's recovery recipient to a new, exact rule in [.sops.yaml](../.sops.yaml) for the new host's secret file. Run `mkdir -p "secrets/$host"`. Sean runs `sops "secrets/$host/guest-lifecycle.yaml"` and enters `client_id` and `client_secret` privately. Commit the encrypted file, rule and completed guest configuration together. The installed host's plaintext private key stays on the target.
 
-From a clean checkout of the reviewed full revision, run the five [repository evaluations](../AGENTS.md) again. Set `target=".#nixosConfigurations.$host.config"` and run `nix eval --raw "$target.system.build.toplevel.drvPath"` and `nix build --no-link --print-out-paths "$target.system.build.toplevel"`. Run the new host's adapted [lifecycle and VM checks](../tests/test-pony-warren.sh) on an x86_64 Linux KVM builder, including its recipient test against the committed ciphertext and rule. Confirm the recipients are the new host and Sean's recovery identity. Record the tested commit for activation.
+From a clean checkout of the reviewed full revision, run all [repository evaluations](../AGENTS.md) again. Set `target=".#nixosConfigurations.$host.config"` and run `nix eval --raw "$target.system.build.toplevel.drvPath"` and `nix build --no-link --print-out-paths "$target.system.build.toplevel"`. Run the new host's adapted [lifecycle and VM checks](../tests/test-pony-warren.sh) on an x86_64 Linux KVM builder, including its recipient test against the committed ciphertext and rule. Confirm the recipients are the new host and Sean's recovery identity. Record the tested commit for activation.
 
 ## Boot and activate the guest service
 

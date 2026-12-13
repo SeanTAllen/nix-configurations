@@ -36,12 +36,33 @@ jobs:
             nix eval --raw "$DOLLY.$attribute.drvPath"
             echo
           done
+      - name: Check agent-host-4
+        shell: bash
+        run: |
+          host=.#nixosConfigurations.agent-host-4.config
+          nix eval --raw "$host.system.build.toplevel.drvPath"
+          nix eval --raw "$host.system.build.destroyFormatMount.drvPath"
+          keys=$(nix build --no-link --print-out-paths "$host.environment.etc.\"ssh/authorized_keys.d/sean\".source")
+          expected=$(ssh-keygen -lf modules/agent-host/admin.pub)
+          actual=$(ssh-keygen -lf "$keys")
+          test -n "$expected"
+          diff <(echo "$expected") <(echo "$actual")
+          nix eval --json "$host" --apply 'c: {
+            inherit (c.virtualisation.incus) preseed;
+            storageType = c.fileSystems."/var/lib/incus".fsType;
+          }' | nix shell --impure --expr '
+            let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.agent-host-4.pkgs;
+            in pkgs.python3.withPackages (ps: [ ps.pyyaml ])
+          ' -c python3 tests/test-agent-host.py
       - name: Evaluate pony-services
         run: |
           host=.#nixosConfigurations.pony-services.config
           nix eval --raw "$host.system.build.toplevel.drvPath"
           keys=$(nix build --no-link --print-out-paths "$host.environment.etc.\"ssh/authorized_keys.d/sean\".source")
-          diff <(ssh-keygen -lf hosts/pony-services/authorized_keys) <(ssh-keygen -lf "$keys")
+          expected=$(ssh-keygen -lf hosts/pony-services/authorized_keys)
+          actual=$(ssh-keygen -lf "$keys")
+          test -n "$expected"
+          diff <(echo "$expected") <(echo "$actual")
       - name: Validate desktop configuration
         run: |
           nix shell "$PACKAGES.niri" -c niri validate -c home/niri/config.kdl
