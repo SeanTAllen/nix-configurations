@@ -62,8 +62,17 @@ class Provision(unittest.TestCase):
                   exit
                 fi
                 echo agent-host-4a; if [[ -f $HOME/new ]]; then echo agent-host-4b; fi ;;
-              launch) test "$2" = images:debian/13/cloud; touch "$HOME/new" ;;
+              launch)
+                test "$*" = "launch images:debian/13/cloud agent-host-4b -c security.privileged=false"
+                touch "$HOME/new" ;;
               config)
+                if [[ $2 == get ]]; then
+                  test "$4 $5" = "security.privileged --expanded"
+                  echo "privilege $3" >> "$HOME/log"
+                  test -z "$BAD_CONFIG"
+                  echo "$PRIVILEGED"
+                  exit
+                fi
                 test "$2" = device
                 case "$3" in
                   list) test -z "$BAD_DEVICES"; if [[ -f $HOME/$4.kvm ]]; then echo kvm; fi ;;
@@ -136,6 +145,7 @@ class Provision(unittest.TestCase):
         for slot in (B, A):
             log = self.invoke(slot)
             self.assertNotIn("launch", log)
+            self.assertIn(f"privilege {slot}\n", log)
             self.assertEqual((self.home / "host.pin").read_text(),
                              f"{HOST} ssh-ed25519 {self.hostkey}\n")
             self.assertEqual((self.home / "guest.pin").read_text(),
@@ -174,6 +184,14 @@ class Provision(unittest.TestCase):
         self.assertNotIn("decrypt", changed)
         self.known.write_text(self.known.read_text().replace(HOST + " ", "missing "))
         self.assertEqual(self.invoke(B, ok=False), "")
+
+    def test_requires_unprivileged_guest(self):
+        for conflict in (dict(PRIVILEGED="true"), dict(PRIVILEGED="unknown"), dict(BAD_CONFIG="1")):
+            with self.subTest(conflict=conflict):
+                log = self.invoke(A, ok=False, **conflict)
+                for step in ("packages", "config device add", "decrypt"):
+                    self.assertNotIn(step, log)
+        self.assertIn("packages", self.invoke(A, PRIVILEGED="false"))
 
     def test_kvm_device_per_slot(self):
         denied = self.invoke(B, ok=False, PROFILE_DEVICE="kvm")
@@ -408,7 +426,7 @@ else:
                 self.assertRegex(options, r"(?m)^userknownhostsfile [^ ]*/\.ssh/pony-agent-known_hosts$")
 
     def tool_paths(self):
-        for base, tools in ((".local/bin", ("codex", "agy", "claude")),
+        for base, tools in ((".local/bin", ("codex", "agy", "claude", "actionlint", "gitleaks")),
                             (".local/share/ponyup/bin", ("ponyup", "ponyc", "corral"))):
             folder = self.home / base
             folder.mkdir(parents=True, exist_ok=True)
@@ -439,12 +457,62 @@ else:
         self.assertNotIn(b"changed", subprocess.check_output(["bash", tools, "apply"], env=self.env))
         self.assertEqual((self.home / "fetch").read_text(), "download\n")
 
+    def test_linter_downloads(self):
+        tools = SCRIPTS / "tools.sh"
+        for path in self.tool_paths():
+            if path.name not in ("actionlint", "gitleaks"):
+                path.symlink_to("/bin/true")
+        self.fake("curl", r"""
+            echo "$*" >> "$HOME/fetch"
+            case "$*" in
+              *rhysd/actionlint/*linux_amd64.tar.gz*) echo actionlint > "${!#}" ;;
+              *gitleaks/gitleaks/*linux_x64.tar.gz*) echo gitleaks > "${!#}" ;;
+              *) exit 1 ;;
+            esac
+        """)
+        self.fake("sha256sum", r"""
+            read -r digest path
+            test "${#digest}" = 64
+            test "$(cat "$path")" != "$CORRUPT"
+        """)
+        self.fake("tar", r"""
+            test "$1 $3" = "xzf -C"
+            test "$(cat "$2")" = "$5"
+            cp "$HOME/binary" "$4/$5"
+        """)
+        self.fake("binary", r"""
+            echo "${0##*/} $*" >> "$HOME/versions"
+            if [[ $1 == git ]]; then test -z "$OLD_GITLEAKS"; fi
+        """)
+
+        def run(mode="apply", ok=True, **env):
+            p = subprocess.run(["bash", tools, mode], env=self.env | env,
+                               capture_output=True, text=True, timeout=5)
+            self.assertEqual(p.returncode == 0, ok, p.stderr)
+            return p.stdout.splitlines()
+
+        self.assertIn("changed", run("check"))
+        fetch = self.home / "fetch"
+        self.assertFalse(fetch.exists())
+        for name in ("actionlint", "gitleaks"):
+            run(ok=False, CORRUPT=name)
+            self.assertFalse((self.home / ".local/bin" / name).exists())
+        self.assertIn("changed", run())
+        versions = (self.home / "versions").read_text().splitlines()
+        for command in ("actionlint -version", "gitleaks version", "gitleaks git --help"):
+            self.assertIn(command, versions)
+        downloads = fetch.read_text()
+        for mode in ("check", "apply"):
+            self.assertNotIn("changed", run(mode))
+        run(ok=False, OLD_GITLEAKS="1")
+        self.assertEqual(fetch.read_text(), downloads)
+
     def test_corral_install_and_retry(self):
         local = self.home / ".local/bin"
         pony = self.home / ".local/share/ponyup/bin"
         for folder in (local, pony):
             folder.mkdir(parents=True)
-        for tool in ("codex", "agy", "claude"):
+        for tool in ("codex", "agy", "claude", "actionlint", "gitleaks"):
             (local / tool).symlink_to("/bin/true")
         for tool in ("ponyup", "corral"):
             (local / tool).symlink_to("/bin/false")
@@ -539,6 +607,7 @@ else:
         script = (SCRIPTS / "host.sh").read_text()
         script = script.replace("/home/sean/.ssh/authorized_keys", '"$HOME/authorized_keys"')
         script = script.replace(". /etc/os-release", "ID=debian; VERSION_ID=13")
+        script = script.replace("/proc/self/uid_map", '"$HOME/uid_map"')
         self.fake("hostname", 'echo "${GUEST:-agent-host-4}"')
         self.fake("id", 'echo 1000')
         self.fake("systemd-detect-virt", "echo lxc")
@@ -547,7 +616,7 @@ else:
             case "$1" in
               list) if [[ $5 == P ]]; then test "$6" = "^agent-host-4a$"; echo default; else echo agent-host-4a; fi ;;
               profile) exit 0 ;;
-              config) if [[ $3 == add ]]; then echo added; else test "$3" = list; fi ;;
+              config) if [[ $2 == get ]]; then echo false; elif [[ $3 == add ]]; then echo added; else test "$3" = list; fi ;;
               exec)
                 case "$5" in
                   cloud-init|test) exit 0 ;;
@@ -566,6 +635,19 @@ else:
             exec "$@"
         """)
 
+        self.fake("docker", r"""
+            test "$PROBE_USER" = sean
+            test "$1 $2" = "--host unix:///var/run/docker.sock"
+            case "$3" in
+              info)
+                test "$4" = --format
+                test "$5" = "{{.Name}} {{.Driver}}"
+                test -z "$NO_SOCKET"
+                echo "${ENGINE:-agent-host-4a overlay2}" ;;
+              buildx) test "$4" = version; test -z "$NO_BUILDX" ;;
+              *) exit 1 ;;
+            esac
+        """)
         for tool in ("qemu-img", "expect", "xz", "bsdtar", "bunzip2", "rsync", "scp",
                      "curl", "genisoimage", "cloud-localds", "pnmtopng", "pgrep", "pkill", "ss"):
             self.fake(tool, "exit 1")
@@ -607,6 +689,8 @@ PYTHON
             return result
 
         script = script.replace("/dev/kvm", "/dev/null")
+        mapping = self.home / "uid_map"
+        mapping.write_text("0 1000000 1000000000\n")
         keys = self.home / "authorized_keys"
         for prefix in ("# ", "ssh-ed25519 other "):
             keys.write_text(f"{prefix}ssh-ed25519 {self.key} admin\n")
@@ -614,6 +698,9 @@ PYTHON
             self.assertNotIn("packages", rejected.stdout)
             self.assertNotIn("added", rejected.stdout)
         keys.write_text(f"ssh-ed25519 {self.key} admin\n")
+        mapping.write_text("0 0 4294967295\n")
+        self.assertNotIn("packages", run(script, ok=False).stdout)
+        mapping.write_text("0 1000000 1000000000\n")
         self.assertNotIn("added", run(script, ok=False, packages="exit 1").stdout)
         missing = run(script.replace("pnmtopng", "absent-vm-tool"), ok=False)
         self.assertIn("Missing VM tool: absent-vm-tool", missing.stderr)
@@ -622,7 +709,9 @@ PYTHON
         self.assertFalse((self.home / "probes").exists())
         for invalid in (dict(NODE_MODE="1000:666"), dict(NODE_MODE="0:600"),
                         dict(KVM_API="11"), dict(FAIL_VM="qemu-system-x86_64"),
-                        dict(FAIL_VM="qemu-system-i386")):
+                        dict(FAIL_VM="qemu-system-i386"), dict(NO_SOCKET="1"),
+                        dict(ENGINE="agent-host-4b overlay2"), dict(ENGINE="agent-host-4a vfs"),
+                        dict(NO_BUILDX="1")):
             with self.subTest(probe=invalid):
                 result = run(script, ok=False, **invalid)
                 if "FAIL_VM" in invalid:
@@ -645,7 +734,11 @@ PYTHON
             case "$*" in
               "mask tmp.mount") test -z "$BAD_MASK"; echo mask >> "$HOME/mounts" ;;
               "show -p UnitFileState --value tmp.mount") echo "${UNIT_STATE:-masked}" ;;
-              *tailscaled) exit 0 ;;
+              "show -p UnitFileState --value docker.service"|"show -p UnitFileState --value tailscaled.service")
+                test "$5" != "$BAD_STATE.service"
+                if [[ $5 == "$SERVICE.service" ]]; then echo "$ENABLED"; else echo enabled; fi ;;
+              "is-active --quiet docker"|"is-active --quiet tailscaled") test "$3" != "$INACTIVE" ;;
+              enable\ *|start\ *) echo "$*" >> "$HOME/actions"; test "$1" != "$FAIL" ;;
               *) exit 8 ;;
             esac
         """)
@@ -657,6 +750,12 @@ PYTHON
               *) exit 8 ;;
             esac
         """)
+        self.fake("id", r"""
+            test "$*" = "-nG sean"
+            test -z "$BAD_GROUPS"
+            echo "sean ${GROUP_LIST-docker}"
+        """)
+        self.fake("usermod", 'echo "$*" >> "$HOME/actions"; test -z "$FAIL_GROUP"')
         self.fake("apt-get", 'echo "$1" >> "$HOME/actions"; echo "$@" >> "$HOME/packages"')
         self.fake("dpkg-query", 'test -z "$MISSING"; test "${!#}" != "$PARTIAL"; echo installed')
         self.fake("tailscale", r"""
@@ -705,9 +804,9 @@ PYTHON
         self.assertEqual(run("Running"), [])
         self.assertEqual(masks.read_text().splitlines(), ["mask", "mask"])
         self.assertEqual(run("Running", ok=False, CORRUPT="1"), [])
-        self.assertEqual(run("Stopped", ok=False), [])
+        self.assertEqual(run("Stopped", ok=False, GROUP_LIST=""), [])
         for invalid in (dict(NODE=A), dict(TAG="tag:wrong"), dict(RUN="true")):
-            self.assertEqual(run("Running", ok=False, **invalid), [])
+            self.assertEqual(run("Running", ok=False, GROUP_LIST="", **invalid), [])
         self.assertEqual(run("Running", PARTIAL="clang"), ["update", "install"])
         packages = (self.home / "packages").read_text()
         self.assertIn("clang", packages)
@@ -716,8 +815,25 @@ PYTHON
                          ["update", "install", "update", "install", "up"])
         for tool in ("qemu-system-x86", "qemu-utils", "expect", "genisoimage",
                      "cloud-image-utils", "netpbm", "libarchive-tools", "bzip2",
-                     "procps", "iproute2", "openssh-client"):
+                     "procps", "iproute2", "openssh-client", "docker.io", "docker-cli",
+                     "docker-buildx", "python-is-python3", "python3-venv", "shellcheck",
+                     "valgrind", "strace", "lsof", "man-db", "manpages", "time",
+                     "bind9-dnsutils", "zip", "tree", "fd-find"):
             self.assertIn(tool, (self.home / "packages").read_text().split())
+        for service in ("tailscaled", "docker"):
+            self.assertEqual(run("Running", ok=False, BAD_STATE=service, GROUP_LIST=""), [])
+            for state in ("disabled", "enabled-runtime"):
+                self.assertEqual(run("Running", SERVICE=service, ENABLED=state),
+                                 [f"enable {service}"])
+            self.assertEqual(run("Running", INACTIVE=service), [f"start {service}"])
+            for failure in ("enable", "start"):
+                run("Running", ok=False, SERVICE=service, ENABLED="disabled",
+                    INACTIVE=service, FAIL=failure)
+        self.assertEqual(run("Running", SERVICE="docker", ENABLED="disabled",
+                             INACTIVE="docker", GROUP_LIST="docker-users"),
+                         ["enable docker", "start docker", "-aG docker sean"])
+        run("Running", ok=False, GROUP_LIST="", FAIL_GROUP="1")
+        self.assertEqual(run("Running", ok=False, GROUP_LIST="", BAD_GROUPS="1"), [])
         self.assertEqual(run("Running"), [])
 
 

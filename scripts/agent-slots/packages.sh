@@ -51,10 +51,20 @@ install_missing tailscale build-essential clang cmake git libclang-rt-dev lldb \
   make xz-utils zlib1g-dev python3-pip wget libssl-dev systemtap-sdt-dev gh jq \
   file unzip ripgrep rsync ninja-build pkg-config openssh-client iproute2 procps \
   qemu-system-x86 qemu-utils expect genisoimage cloud-image-utils libarchive-tools \
-  bzip2 netpbm
+  bzip2 netpbm docker.io docker-cli docker-buildx python-is-python3 python3-venv \
+  shellcheck valgrind strace lsof man-db manpages time bind9-dnsutils zip tree fd-find
 
-systemctl is-enabled --quiet tailscaled || systemctl enable tailscaled
-systemctl is-active --quiet tailscaled || systemctl start tailscaled
+ensure_service() {
+  local service=$1 unit_state
+  # is-enabled also accepts units enabled only until the next boot.
+  unit_state=$(systemctl show -p UnitFileState --value "$service.service")
+  if [[ $unit_state != enabled ]]; then
+    systemctl enable "$service"
+  fi
+  systemctl is-active --quiet "$service" || systemctl start "$service"
+}
+
+ensure_service tailscaled
 state=$(tailscale status --json | jq -er .BackendState)
 case "$state" in
   NeedsLogin) tailscale up --ssh=false --advertise-tags=tag:pony-agent ;;
@@ -67,3 +77,9 @@ tailscale status --json | jq -e --arg slot "$1" '
   { echo "Check Tailscale state, guest name and tag on $1" >&2; exit 1; }
 tailscale debug prefs | jq -e '.RunSSH == false' ||
   { echo "Check that Tailscale SSH is off on $1" >&2; exit 1; }
+
+ensure_service docker
+groups=$(id -nG sean)
+if [[ " $groups " != *" docker "* ]]; then
+  usermod -aG docker sean
+fi

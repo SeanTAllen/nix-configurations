@@ -5,7 +5,7 @@ bin=$HOME/.local/bin
 pony=$HOME/.local/share/ponyup/bin
 export PATH="$bin:$pony:$PATH"
 
-for path in "$bin"/{codex,agy,claude} "$pony"/{ponyup,ponyc,corral}; do
+for path in "$bin"/{codex,agy,claude,actionlint,gitleaks} "$pony"/{ponyup,ponyc,corral}; do
   if [[ -e $path || -L $path ]] && [[ ! -f $path || ! -x $path ]]; then
     echo "Expected an executable at $path" >&2
     exit 1
@@ -31,6 +31,8 @@ new_corral=false
 cleanup() {
   if [[ $new_corral == true && -L $corral ]]; then rm -- "$corral"; fi
   if [[ -f $work/download ]]; then rm -- "$work/download"; fi
+  if [[ -f $work/actionlint ]]; then rm -- "$work/actionlint"; fi
+  if [[ -f $work/gitleaks ]]; then rm -- "$work/gitleaks"; fi
   rmdir "$work"
 }
 
@@ -70,6 +72,25 @@ if [[ ! -x $bin/claude ]]; then
     mv "$work/download" "$bin/claude"
   fi
 fi
+
+install_linter() {
+  local name=$1
+  if [[ ! -x $bin/$name ]]; then
+    echo changed
+    if [[ $mode == apply ]]; then
+      fetch "$2" "$3"
+      tar xzf "$work/download" -C "$work" "$name"
+      mv "$work/$name" "$bin/$name"
+    fi
+  fi
+}
+
+install_linter actionlint \
+  https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+  8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+install_linter gitleaks \
+  https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+  551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 
 if [[ ! -x $pony/ponyup ]]; then
   echo changed
@@ -121,5 +142,8 @@ if [[ $mode == apply ]]; then
   codex --version
   claude --version
   agy --version
+  actionlint -version
+  gitleaks version
+  gitleaks git --help >/dev/null
   ponyc --version
 fi
