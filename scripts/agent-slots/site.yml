@@ -1,0 +1,61 @@
+---
+- name: Provision one permanent Pony guest
+  hosts: all
+  gather_facts: false
+  remote_user: sean
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+    home: /home/sean
+    skill_sources:
+      - ponylang/llm-skills
+      - SeanTAllen/claude
+    mirrors: "{{ home }}/.local/share/agent-sync"
+  tasks:
+    - name: Require one slot and the controller's verified inputs
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - inventory_hostname in ['agent-host-4a', 'agent-host-4b']
+          - controller_dir is defined
+
+    - name: Verify the guest before sending credentials
+      ansible.builtin.script:
+        cmd: "verify.sh {{ inventory_hostname }}"
+        executable: /bin/bash
+      check_mode: false
+      changed_when: false
+
+    - name: Check the SSH directory
+      ansible.builtin.stat:
+        path: "{{ home }}/.ssh"
+      register: ssh_dir
+      failed_when: not ssh_dir.stat.isdir or ssh_dir.stat.uid != 1000 or ssh_dir.stat.mode != '0700'
+
+    - name: Install scoped SSH credentials
+      ansible.builtin.import_tasks: ssh.yml
+
+    - name: Set the Pony Git identity and initial branch
+      ansible.builtin.script:
+        cmd: "git-config.sh {{ 'check' if ansible_check_mode else 'apply' }}"
+        executable: /bin/bash
+      check_mode: false
+      register: git_settings
+      changed_when: "'changed' in git_settings.stdout_lines"
+
+    - name: Include user tools in interactive and remote shells
+      ansible.builtin.lineinfile:
+        path: "{{ home }}/.bashrc"
+        insertbefore: BOF
+        line: 'export PATH="$HOME/.local/bin:$HOME/.local/share/ponyup/bin:$PATH"'
+
+    - name: Install missing tools
+      ansible.builtin.script:
+        cmd: "tools.sh {{ 'check' if ansible_check_mode else 'apply' }}"
+        executable: /bin/bash
+      check_mode: false
+      register: tools
+      changed_when: "'changed' in tools.stdout_lines"
+      timeout: 900
+
+    - name: Set up the managed skill checkouts
+      ansible.builtin.import_tasks: skills.yml

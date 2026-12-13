@@ -36,7 +36,9 @@ Check the nightly timers and dispatch requests against a built system with `pyth
 
 Run `bash tests/test-adopt-home-files.sh` to test backup handling.
 
-Run the container browser tests with `python3 -m unittest discover -s tests` in a Python environment with `pydantic-core` installed.
+Run `bash tests/test-agent-slots.sh` with Python 3 and Ansible Core 2.21 to test guest verification and SSH credential handling with disposable files.
+
+Run the Python suite with `python3 -m unittest discover -s tests`. It needs `pydantic-core`, Git, OpenSSH, `jq` and a writable `/dev/shm` on Linux.
 
 Run the Brave migration checks in [scripts/brave-migration/README.md](scripts/brave-migration/README.md#test-the-migration) when changing the exporter or installer. The graphical check uses a disposable Brave profile directory.
 

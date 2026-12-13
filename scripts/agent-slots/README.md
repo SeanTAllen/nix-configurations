@@ -1,0 +1,49 @@
+# Provision a Pony agent guest
+
+Run `scripts/agent-slots/provision` on the Linux workstation that holds the admin SSH key. Choose one idle guest. The MS-A2 has 29 GiB of usable RAM. Each guest can use 24 GiB. Avoid running two large builds at once.
+
+## Prepare the workstation
+
+Install Python 3, Ansible Core 2.21, OpenSSH and SOPS. The workstation needs a writable, memory-backed `/dev/shm`. Make sure its default SSH identity can log in as `sean` on the host. The launcher ignores SSH config files.
+
+Verify the ED25519 host keys in `~/.ssh/known_hosts` against trusted fingerprints. The launcher needs one entry per name for `agent-host-4`, `github.com`, `pony-macos-air`, `pony-windows`, `perf-tester`, `pony-rpi4-32` and `pony-rpi4-64`. Keep the verified entry for the existing `agent-host-4a` guest too.
+
+Store two distinct ED25519 key pairs in `~/.config/pony-agents/keys` outside the checkout. Use SOPS binary input and JSON output for each private key. The workstation must be able to decrypt them with age. Both private keys must have empty passphrases.
+
+| Public key | Encrypted private key | Where to authorize the public key |
+| --- | --- | --- |
+| `github.pub` | `github.sops.json` | GitHub |
+| `homelab.pub` | `homelab.sops.json` | The five test machines |
+
+SSH uses `~/.ssh/pony-agent-known_hosts` for GitHub and the five test machines on each guest. It refuses unknown or changed keys for these destinations. Provisioning preserves the guest’s regular `known_hosts` file. It can upgrade the original SSH configuration from the first guest.
+
+The launcher checks the key pairs in a private temporary directory under `/dev/shm`. Ansible installs the private keys on the guest with mode `0600`. Every agent that runs as `sean` on that guest can use these credentials. Keep the host admin private key and the age identity on the workstation.
+
+## Create or provision a guest
+
+From the repository root, run the following command in an interactive terminal.
+
+```sh
+scripts/agent-slots/provision agent-host-4b
+```
+
+Enter the host sudo password. The launcher uses Incus to create a missing guest from `images:debian/13/cloud` and install Debian packages. On first login, open the Tailscale URL privately and approve `tag:pony-agent`. Keep Tailscale SSH off. The launcher checks the guest SSH host key through Incus and records it in the workstation's `known_hosts` before Ansible connects directly over the tailnet.
+
+If a step fails, fix the reported problem and repeat the command. Start a stopped guest on the host with `sudo incus start NAME`. If the key changes, verify the new fingerprint through Incus before updating the workstation's entry. The launcher refuses to replace a missing guest that already has a trusted key.
+
+## Check or configure an enrolled guest
+
+To preview user configuration on an enrolled guest, then apply it, run these commands separately.
+
+```sh
+scripts/agent-slots/provision --check agent-host-4a
+scripts/agent-slots/provision --guest agent-host-4a
+```
+
+Both modes skip the privileged host steps. They need a previously verified guest key. The preview checks for executable files and runs the installer preview in each existing checkout. Only the apply step runs the tools to check their versions.
+
+Ansible installs missing tools and uses dedicated checkouts in `~/.local/share/agent-sync`. It leaves existing versions and Git revisions in place. The installers in `SeanTAllen/claude` and `ponylang/llm-skills` define the shared settings and skills. Provisioning restores the values they manage. Make changes in the source repositories. Provisioning can overwrite edits you make on an individual guest.
+
+Provisioning stops if an installer reports a path it would skip or if SSH files or Git settings conflict. Resolve the conflict on the guest before running the command again.
+
+Sign in to the CLIs separately on each new guest. Run `codex login --device-auth`, `claude auth login --claudeai`, `agy login --no-browser` and `gh auth login --hostname github.com --git-protocol ssh --web`. Skip SSH key uploads. The GitHub CLI may store its token in plaintext when the guest has no system credential store. Keep browser codes private.

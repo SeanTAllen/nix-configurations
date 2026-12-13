@@ -1,0 +1,58 @@
+---
+- name: Select the managed SSH files
+  ansible.builtin.set_fact:
+    ssh_files:
+      - pony-agent-known_hosts
+      - pony-agent-github.pub
+      - pony-agent-homelab.pub
+      - pony-agent-github
+      - pony-agent-homelab
+      - config
+
+- name: Calculate the expected digests on the workstation
+  ansible.builtin.stat:
+    path: "{{ controller_dir }}/{{ item }}"
+    checksum_algorithm: sha256
+  delegate_to: localhost
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  loop: "{{ ssh_files }}"
+  register: expected
+  no_log: true
+
+- name: Check existing SSH files before installing any keys
+  ansible.builtin.stat:
+    path: "{{ home }}/.ssh/{{ item }}"
+    checksum_algorithm: sha256
+  loop: "{{ ssh_files }}"
+  register: existing
+  no_log: true
+
+- name: Refuse to overwrite different SSH files
+  ansible.builtin.assert:
+    that:
+      - current.isreg
+      - current.uid == ssh_dir.stat.uid
+      - current.nlink == 1
+      - current.mode == "0600"
+      - current.checksum == expected.results[idx].stat.checksum or
+        (item == "config" and current.checksum == original_config)
+    quiet: true
+  vars:
+    current: "{{ existing.results[idx].stat }}"
+    # Only the exact manual configuration from the first guest can migrate.
+    original_config: 43a386ccd1744766be82f349fd5828ad3916f9424d8941027accd928dfd6d43d
+  when: current.exists
+  loop: "{{ ssh_files }}"
+  loop_control:
+    index_var: idx
+
+- name: Install the two identities and their trust settings
+  ansible.builtin.copy:
+    src: "{{ controller_dir }}/{{ item }}"
+    dest: "{{ home }}/.ssh/{{ item }}"
+    mode: '0600'
+    force: "{{ item == 'config' }}"
+  loop: "{{ ssh_files }}"
+  diff: false
+  no_log: true

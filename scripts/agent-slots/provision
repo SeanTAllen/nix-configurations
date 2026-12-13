@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Provision one named Incus guest from the controller."""
+
+import argparse
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+HOST = "agent-host-4"
+ADMIN = (HERE.parents[1] / "modules/agent-host/admin.pub").read_text().split()[1]
+KNOWN = Path.home() / ".ssh/known_hosts"
+VAULT = Path.home() / ".config/pony-agents/keys"
+DESTINATIONS = ("pony-macos-air", "pony-windows", "perf-tester",
+                "pony-rpi4-32", "pony-rpi4-64", "github.com")
+
+
+def pin(name):
+    result = subprocess.run(["ssh-keygen", "-F", name, "-f", KNOWN],
+                            capture_output=True, text=True)
+    if result.returncode == 1 and not result.stdout and not result.stderr:
+        return None
+    result.check_returncode()
+    records = [line.split() for line in result.stdout.splitlines() if not line.startswith("#")]
+    keys = [row[2] for row in records if len(row) >= 3 and row[1] == "ssh-ed25519"]
+    if any(len(row) >= 4 and row[0] == "@revoked" and row[3] in keys for row in records):
+        sys.exit(f"Revoked SSH host key for {name}")
+    if len(keys) != 1:
+        sys.exit(f"Expected one trusted ED25519 key for {name} in {KNOWN}")
+    return keys[0]
+
+
+def entry(name, key):
+    if not key or len(key.split()) != 1:
+        sys.exit(f"Missing SSH host key for {name}")
+    line = f"{name} ssh-ed25519 {key}\n"
+    subprocess.run(["ssh-keygen", "-lf", "-"], input=line, text=True,
+                   stdout=subprocess.DEVNULL, check=True)
+    return line
+
+
+def bootstrap(slot, expected, pins, ssh_args):
+    pins.write_text(entry(HOST, pin(HOST)))
+    command = shlex.join(["sudo", "bash", "-c", (HERE / "host.sh").read_text(),
+                          "bash", slot, expected or "", (HERE / "packages.sh").read_text(), ADMIN])
+    # Relay prompts immediately, including sudo's prompt without a newline.
+    with subprocess.Popen(["ssh", *ssh_args, "-t", "sean@" + HOST, command],
+                          stdout=subprocess.PIPE) as process:
+        pending = b""
+        keys = []
+        while data := process.stdout.read1(4096):
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+            *lines, pending = (pending + data).split(b"\n")
+            for line in lines:
+                if line.startswith(b"SLOT_KEY "):
+                    keys.append(line[9:].decode("ascii").strip())
+        if process.wait() or len(keys) != 1:
+            sys.exit("Bootstrap failed. Check the host output before retrying.")
+    line = entry(slot, keys[0])
+    if expected and keys[0] != expected:
+        sys.exit(f"SSH host key mismatch for {slot}")
+    if not expected:
+        with KNOWN.open("a") as file:
+            file.write("\n" + line)
+    return keys[0]
+
+
+def prepare_keys(work):
+    used = {ADMIN}
+    for name in ("github", "homelab"):
+        public = (VAULT / f"{name}.pub").read_text().split()
+        path = work / f"pony-agent-{name}"
+        with path.open("xb") as secret:
+            subprocess.run(["sops", "decrypt", "--input-type", "json", "--output-type",
+                            "binary", VAULT / f"{name}.sops.json"], stdout=secret, check=True)
+        actual = subprocess.check_output(["ssh-keygen", "-y", "-P", "", "-f", path],
+                                         text=True).split()
+        if actual[:2] != public[:2] or actual[0] != "ssh-ed25519":
+            sys.exit(f"Wrong key for {name}")
+        if actual[1] in used:
+            sys.exit("The admin, GitHub and homelab identities must all be different")
+        used.add(actual[1])
+        (work / f"pony-agent-{name}.pub").write_text(" ".join(public) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("slot", choices=[HOST + "a", HOST + "b"])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="preview an enrolled guest")
+    mode.add_argument("--guest", action="store_true", help="skip the host bootstrap")
+    args = parser.parse_args()
+    for tool in ("ssh", "ssh-keygen", "sops", "ansible-playbook"):
+        if not shutil.which(tool):
+            sys.exit(f"Install {tool} on the controller")
+    os.umask(0o077)
+    key = pin(args.slot)
+    if not key and (args.check or args.guest or args.slot == HOST + "a"):
+        sys.exit(f"Missing trusted SSH key for {args.slot}")
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as directory:
+        work = Path(directory)
+        pins = work / "pin"
+        ssh_args = ["-F", "/dev/null", "-oBatchMode=yes", "-oForwardAgent=no",
+                    "-oControlPath=none", "-oStrictHostKeyChecking=yes",
+                    "-oGlobalKnownHostsFile=/dev/null", "-oHostKeyAlgorithms=ssh-ed25519",
+                    "-oUserKnownHostsFile=" + str(pins)]
+        shutil.copyfile(HERE / "ssh_config", work / "config")
+        (work / "pony-agent-known_hosts").write_text("".join(entry(h, pin(h)) for h in DESTINATIONS))
+        if not (args.guest or args.check):
+            key = bootstrap(args.slot, key, pins, ssh_args)
+        pins.write_text(entry(args.slot, key))
+        prepare_keys(work)
+        command = ["ansible-playbook", "-i", args.slot + ",", str(HERE / "site.yml"),
+                   "-e", "controller_dir=" + directory]
+        if args.check:
+            command.append("--check")
+        env = dict(os.environ, ANSIBLE_SSH_ARGS=shlex.join(ssh_args), ANSIBLE_HOST_KEY_CHECKING="True")
+        subprocess.run(command, env=env, check=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))

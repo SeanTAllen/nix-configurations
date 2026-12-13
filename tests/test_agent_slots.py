@@ -1,0 +1,433 @@
+from pathlib import Path
+import os
+import pwd
+import shlex
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts/agent-slots"
+HOST = "agent-host-4"
+A, B = HOST + "a", HOST + "b"
+
+
+class Provision(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.env = dict(HOME=tmp.name, PATH=f"{tmp.name}:{os.environ['PATH']}",
+                        GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"),
+                        GIT_CONFIG_NOSYSTEM="1", XDG_CONFIG_HOME=str(self.home / ".config"))
+        self.known = self.home / ".ssh/known_hosts"
+        self.known.parent.mkdir()
+        vault = self.home / ".config/pony-agents/keys"
+        vault.mkdir(parents=True)
+        for name in ("github", "homelab"):
+            path = vault / f"{name}.sops.json"
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", path],
+                           check=True)
+            Path(str(path) + ".pub").rename(vault / f"{name}.pub")
+        self.key = (vault / "github.pub").read_text().split()[1]
+        self.env["PIN"] = self.key
+        self.hostkey = (vault / "homelab.pub").read_text().split()[1]
+        self.known.write_text("".join(
+            f"{h} ssh-ed25519 {self.hostkey if h == HOST else self.key}\n" for h in
+            [A, HOST, "github.com", "pony-macos-air", "pony-windows",
+             "pony-rpi4-32", "pony-rpi4-64", "perf-tester"]))
+        self.fake("hostname", "echo agent-host-4")
+        self.fake("sudo", 'test -z "$DENY"; exec "$@"')
+        self.fake("ssh", r"""
+            printf 'Password: '
+            printf '%s\n' "$@" > "$HOME/options"
+            for option; do
+                if [[ $option == -oUserKnownHostsFile=* ]]; then
+                    cp "${option#*=}" "$HOME/host.pin"
+                fi
+            done
+            bash -c "${!#}"
+            if [[ -n $DUP ]]; then printf 'SLOT_KEY %s\r\n' "$PIN"; fi
+        """)
+        self.fake("incus", r"""
+            echo "$1 $2" >> "$HOME/log"
+            case "$1" in
+              list) test -z "$BAD_LIST"; echo agent-host-4a; if [[ -f $HOME/new ]]; then echo agent-host-4b; fi ;;
+              launch) test "$2" = images:debian/13/cloud; touch "$HOME/new" ;;
+              exec)
+                if [[ -t 0 ]]; then echo "Incus inherited tty" >&2; exit 6; fi
+                case "$5" in
+                  cloud-init) test -z "$BAD_CLOUD" ;;
+                  cat) echo "ssh-ed25519 ${NEW_PIN:-$PIN} guest" ;;
+                  bash)
+                    if [[ $6 == -c ]]; then echo packages >> "$HOME/log"; fi
+                    test -z "$BAD_GUEST" ;;
+                  *) exit 9 ;;
+                esac ;;
+              *) exit 8 ;;
+            esac
+        """)
+        self.fake("sops", 'echo decrypt >> "$HOME/log"; cat "${!#}"')
+        self.fake("ansible-playbook", r"""
+            for option in $ANSIBLE_SSH_ARGS; do
+                if [[ $option == -oUserKnownHostsFile=* ]]; then
+                    cp "${option#*=}" "$HOME/guest.pin"
+                fi
+            done
+            echo "play $2 ${!#}" >> "$HOME/log"
+            printf '%s' "$ANSIBLE_SSH_ARGS" > "$HOME/ssh_args"
+        """)
+
+    def fake(self, tool, code):
+        p = self.home / tool
+        p.write_text("#!/usr/bin/env bash\nset -e\n" + code + "\n")
+        p.chmod(0o755)
+
+    def invoke(self, *args, ok=True, **env):
+        log = self.home / "log"
+        log.write_text("")
+        p = subprocess.run([SCRIPTS / "provision", *args], env=self.env | env,
+                           capture_output=True, text=True, timeout=15)
+        self.assertEqual(p.returncode == 0, ok, p.stdout + p.stderr)
+        self.assertNotIn("PRIVATE KEY", p.stdout + p.stderr)
+        return log.read_text()
+
+    def test_single_configured_target(self):
+        for args in [(), ("*",), ("agent-host-4c",), (A, B), (HOST,), ("",)]:
+            with self.subTest(args=args):
+                self.assertEqual(self.invoke(*args, ok=False), "")
+        self.assertFalse((self.home / "options").exists())
+
+    def test_resume_without_relaunch_and_pin_exact_slot(self):
+        first = self.invoke(B, BAD_CLOUD="1", ok=False)
+        self.assertIn("launch images:debian/13/cloud", first)
+        self.assertNotIn("decrypt", first)
+        for slot in (B, A):
+            log = self.invoke(slot)
+            self.assertNotIn("launch", log)
+            self.assertEqual((self.home / "host.pin").read_text(),
+                             f"{HOST} ssh-ed25519 {self.hostkey}\n")
+            self.assertEqual((self.home / "guest.pin").read_text(),
+                             f"{slot} ssh-ed25519 {self.key}\n")
+            self.assertIn(f"exec {slot}\n", log)
+            self.assertIn(f"play {slot},", log)
+            self.assertEqual(self.known.read_text().count(f"{slot} ssh-ed25519 "), 1)
+        options = shlex.split((self.home / "ssh_args").read_text())
+        result = subprocess.check_output(["ssh", "-G", *options, A], text=True,
+                                         stderr=subprocess.DEVNULL)
+        for line in ("controlmaster false", "forwardagent no", "stricthostkeychecking true",
+                     "globalknownhostsfile /dev/null", "userknownhostsfile /dev/shm/"):
+            self.assertIn(line, result)
+        self.assertNotIn("controlpath ", result)
+
+    def test_only_sudo_reads_the_controller_terminal(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        self.fake("sudo", 'test -t 0; exec "$@"')
+        result = subprocess.run([SCRIPTS / "provision", B], env=self.env,
+                                stdin=slave, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_fail_closed(self):
+        before = self.known.read_bytes()
+        for flag in ("DENY", "BAD_LIST", "BAD_GUEST", "DUP", "NEW_PIN"):
+            with self.subTest(flag=flag):
+                log = self.invoke(A, ok=False, **{flag: "bad"})
+                self.assertNotIn("decrypt", log)
+                self.assertNotIn("launch", log)
+                self.assertEqual(self.known.read_bytes(), before)
+        changed = self.invoke(A, ok=False, NEW_PIN=self.hostkey)
+        self.assertNotIn("packages", changed)
+        self.assertNotIn("decrypt", changed)
+        self.known.write_text(self.known.read_text().replace(HOST + " ", "missing "))
+        self.assertEqual(self.invoke(B, ok=False), "")
+
+    def test_pinned_absent_guest_is_not_recreated(self):
+        with self.known.open("a") as known:
+            known.write(f"{B} ssh-ed25519 {self.key}\n")
+        before = self.known.read_bytes()
+        log = self.invoke(B, ok=False)
+        self.assertNotIn("launch", log)
+        self.assertNotIn("decrypt", log)
+        self.assertEqual(self.known.read_bytes(), before)
+
+    def test_preview_requires_pin_and_skips_bootstrap(self):
+        self.assertEqual(self.invoke(B, "--check", ok=False), "")
+        self.assertEqual(self.invoke(B, "--guest", ok=False), "")
+        log = self.invoke(A, "--check")
+        self.assertNotIn("exec", log)
+        self.assertIn(f"play {A}, --check", log)
+        self.assertFalse((self.home / "options").exists())
+
+    def test_wrong_decrypted_identity_never_reaches_guest(self):
+        vault = self.home / ".config/pony-agents/keys"
+        (vault / "homelab.pub").write_bytes((vault / "github.pub").read_bytes())
+        log = self.invoke(A, "--guest", ok=False)
+        self.assertNotIn("play", log)
+
+    def test_duplicate_and_admin_identities_never_reach_guest(self):
+        vault = self.home / ".config/pony-agents/keys"
+        scripts = self.home / "scripts/agent-slots"
+        shutil.copytree(SCRIPTS, scripts)
+        admin = self.home / "modules/agent-host/admin.pub"
+        admin.parent.mkdir(parents=True)
+        shutil.copyfile(vault / "github.pub", admin)
+        for case in ("admin", "duplicate"):
+            if case == "duplicate":
+                shutil.copyfile(SCRIPTS.parents[1] / "modules/agent-host/admin.pub", admin)
+                for ext in ("pub", "sops.json"):
+                    shutil.copyfile(vault / f"github.{ext}", vault / f"homelab.{ext}")
+            with self.subTest(case=case):
+                result = subprocess.run([scripts / "provision", A, "--guest"],
+                                        capture_output=True, env=self.env, timeout=15)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("play", (self.home / "log").read_text())
+
+    def test_git_preview_and_convergence(self):
+        def settings(mode):
+            return subprocess.check_output(["bash", SCRIPTS / "git-config.sh", mode],
+                                           text=True, env=self.env, stderr=subprocess.PIPE)
+        self.assertIn("changed", settings("check"))
+        self.assertFalse((self.home / ".gitconfig").exists())
+        settings("apply")
+        config = (self.home / ".gitconfig").read_text()
+        self.assertIn("Sean T. Allen", config)
+        self.assertIn("sean@seantallen.com", config)
+        self.assertIn("defaultBranch = main", config)
+        self.assertEqual(settings("apply"), "")
+        (self.home / "extra").write_text("[user]\nemail = other@example.com\n")
+        with (self.home / ".gitconfig").open("a") as file:
+            file.write("[include]\npath = extra\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            settings("check")
+
+    def test_guest_identity_before_secrets(self):
+        self.fake("hostname", "echo agent-host-4b")
+        self.fake("systemd-detect-virt", "echo lxc")
+        self.fake("id", 'if [[ $1 == -u ]]; then echo 1000; else echo sean; fi')
+        self.fake("tailscale", """if [[ $1 == status ]]; then
+          echo "{\\"BackendState\\":\\"Running\\",\\"Self\\":{\\"DNSName\\":\\"$NODE.example.\\",\\"Tags\\":[\\"$TAG\\"]}}"
+        else echo "{\\"RunSSH\\":$RUN}"; fi""")
+        body = (SCRIPTS / "verify.sh").read_text().replace(
+            "source /etc/os-release", "ID=debian; VERSION_ID=13")
+        for slot, node, tag, run, ok in [(B, B, "tag:pony-agent", "false", True),
+                                   (A, B, "tag:pony-agent", "false", False),
+                                   (B, A, "tag:pony-agent", "false", False),
+                                   (B, B, "tag:pony-agent", "true", False),
+                                   (B, B, "tag:wrong", "false", False)]:
+            p = subprocess.run(["bash", "-c", body, "bash", slot], capture_output=True,
+                               env=self.env | dict(HOME="/home/sean", NODE=node, TAG=tag, RUN=run))
+            self.assertEqual(p.returncode == 0, ok, p.stderr)
+
+    def test_skills_install_once_and_reject_dirty_mirrors(self):
+        base = self.home / ".local/share/agent-sync"
+        repos = ("ponylang/llm-skills", "SeanTAllen/claude")
+        for source in repos:
+            repo = base / Path(source).name
+            repo.mkdir(parents=True)
+            (repo / "install.py").write_text("""
+import pathlib, sys
+name = pathlib.Path.cwd().name
+args = ['--claude', '--codex', '--antigravity']
+if name == 'claude':
+    args += ['--profile', 'pony']
+log = pathlib.Path.home() / (name + '.log')
+if '--dry-run' in sys.argv:
+    if (log.parent / (name + '.edited')).exists():
+        print((log.parent / (name + '.edited')).read_text())
+    else:
+        print('  up to date: x' if log.exists() else '  copy: x')
+else:
+    assert sys.argv[1:] == args
+    (log.parent / (name + '.edited')).unlink(missing_ok=True)
+    with log.open('a') as output:
+        output.write('installed')
+""")
+            for command in [
+                ["init", "-q", "-b", "main"],
+                ["remote", "add", "origin", f"https://github.com/{source}.git"],
+                ["add", "install.py"],
+                ["-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                 "commit", "-qm", "fixture"],
+                ["update-ref", "refs/remotes/origin/main", "HEAD"],
+            ]:
+                subprocess.run(["git", *command], check=True, cwd=repo, env=self.env)
+        def run(mode):
+            return subprocess.run(["bash", SCRIPTS / "skills.sh", mode, *repos], env=self.env,
+                                  text=True, capture_output=True)
+        self.assertIn("changed", run("check").stdout)
+        for name in ("llm-skills", "claude"):
+            self.assertFalse((self.home / f"{name}.log").exists())
+            dirty = base / name / "other"
+            dirty.touch()
+            self.assertNotEqual(run("apply").returncode, 0)
+            dirty.unlink()
+        absent = base / "llm-skills"
+        absent.rename(base / "offline")
+        self.assertEqual(run("check").returncode, 0)
+        dirty.touch()
+        self.assertNotEqual(run("check").returncode, 0)
+        dirty.unlink()
+        (base / "offline").rename(absent)
+        first = run("apply")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        second = run("apply")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertNotIn("changed", second.stdout)
+        for name, message in (("llm-skills", "Claude Code: skip (blocked skills directory): x"),
+                              ("claude", "  skip (existing path): x")):
+            edited = self.home / f"{name}.edited"
+            edited.write_text(message)
+            for mode in ("check", "apply"):
+                with self.subTest(message=message, mode=mode):
+                    self.assertNotEqual(run(mode).returncode, 0)
+                    self.assertEqual(edited.read_text(), message)
+            edited.unlink()
+            self.assertEqual((self.home / f"{name}.log").read_text(), "installed")
+
+        edited = self.home / "claude.edited"
+        for message in ("  replace settings: x", "  replace managed preferences: x"):
+            with self.subTest(message=message):
+                edited.write_text(message)
+                preview = run("check")
+                self.assertEqual(preview.returncode, 0, preview.stderr)
+                self.assertIn("changed", preview.stdout.splitlines())
+                self.assertEqual(edited.read_text(), message)
+                applied = run("apply")
+                self.assertEqual(applied.returncode, 0, applied.stderr)
+                self.assertIn("changed", applied.stdout.splitlines())
+                self.assertFalse(edited.exists())
+                repeat = run("apply")
+                self.assertEqual(repeat.returncode, 0, repeat.stderr)
+                self.assertNotIn("changed", repeat.stdout.splitlines())
+
+    def test_revoked_key_stops_provisioning(self):
+        with self.known.open("a") as known:
+            known.write(f"@revoked * ssh-ed25519 {self.key}\n")
+        self.assertEqual(self.invoke(A, ok=False), "")
+        self.assertFalse((self.home / "options").exists())
+
+    def test_managed_destinations_keep_fixed_pins(self):
+        for name in ("github.com", "pony-macos-air", "pony-windows", "pony-rpi4-32",
+                     "pony-rpi4-64", "perf-tester"):
+            with self.subTest(name=name):
+                options = subprocess.check_output(
+                    ["ssh", "-G", "-F", SCRIPTS / "ssh_config", name],
+                    stderr=subprocess.DEVNULL, text=True)
+                key = "github" if name == "github.com" else "homelab"
+                self.assertRegex(options, rf"(?m)^identityfile [^ ]*/\.ssh/pony-agent-{key}$")
+                self.assertIn("identitiesonly yes", options)
+                user = pwd.getpwuid(os.getuid()).pw_name
+                if name == "github.com":
+                    user = "git"
+                elif name.startswith("pony-rpi"):
+                    user = "pi"
+                self.assertIn(f"user {user}\n", options)
+                self.assertIn("updatehostkeys false", options)
+                self.assertIn("stricthostkeychecking true", options)
+                self.assertRegex(options, r"(?m)^userknownhostsfile [^ ]*/\.ssh/pony-agent-known_hosts$")
+
+    def test_tools_preserve_unexpected_files(self):
+        tools = SCRIPTS / "tools.sh"
+        self.fake("curl", 'echo download > "$HOME/fetch"; exit 1')
+        for tool in ("codex", "agy", "claude", "ponyup", "ponyc"):
+            base = ".local/share/ponyup/bin" if tool.startswith("pony") else ".local/bin"
+            path = self.home / base / tool
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("preserve")
+            for mode in ("check", "apply"):
+                p = subprocess.run(["bash", tools, mode], env=self.env, capture_output=True)
+                self.assertNotEqual(p.returncode, 0)
+                self.assertFalse((self.home / "fetch").exists())
+                self.assertEqual(path.read_text(), "preserve")
+            path.unlink()
+
+    def test_tools_reject_bad_download_and_skip_installed(self):
+        tools = SCRIPTS / "tools.sh"
+        self.fake("curl", 'echo bad > "${!#}"; echo download >> "$HOME/fetch"')
+        p = subprocess.run(["bash", tools, "apply"], env=self.env, capture_output=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn(b"checksum", p.stderr)
+        self.assertFalse((self.home / ".local/bin/codex").exists())
+        for tool in ("codex", "agy", "claude", "ponyup", "ponyc"):
+            base = ".local/share/ponyup/bin" if tool.startswith("pony") else ".local/bin"
+            path = self.home / base / tool
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to("/bin/true")
+        self.assertNotIn(b"changed", subprocess.check_output(["bash", tools, "apply"], env=self.env))
+        self.assertEqual((self.home / "fetch").read_text(), "download\n")
+
+    def test_bootstrap_checks_active_admin_key(self):
+        script = (SCRIPTS / "host.sh").read_text()
+        script = script.replace("/home/sean/.ssh/authorized_keys", '"$HOME/authorized_keys"')
+        script = script.replace(". /etc/os-release", "ID=debian; VERSION_ID=13")
+        self.fake("hostname", 'echo "${GUEST:-agent-host-4}"')
+        self.fake("id", 'echo 1000')
+        self.fake("systemd-detect-virt", "echo lxc")
+        self.fake("systemctl", "exit 0")
+        self.fake("incus", r"""
+            case "$1" in
+              list) echo agent-host-4a ;;
+              exec)
+                case "$5" in
+                  cloud-init) exit 0 ;;
+                  cat) echo "ssh-ed25519 $PIN" ;;
+                  bash) export GUEST=$2; shift 4; exec "$@" ;;
+                  *) exit 9 ;;
+                esac ;;
+              *) exit 8 ;;
+            esac
+        """)
+        for prefix, valid in [("", True), ("# ", False), ("ssh-ed25519 other ", False)]:
+            (self.home / "authorized_keys").write_text(f"{prefix}ssh-ed25519 {self.key} admin\n")
+            result = subprocess.run(["bash", "-c", script, "bash", A, self.key,
+                                     "echo packages", self.key], env=self.env,
+                                    text=True, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode == 0, valid, result.stderr)
+            self.assertEqual("packages" in result.stdout, valid)
+
+    def test_package_setup_and_tailnet_states(self):
+        script = (SCRIPTS / "packages.sh").read_text()
+        script = script.replace("/usr/share/keyrings", "$HOME").replace(
+            "/etc/apt/sources.list.d", "$HOME")
+        (self.home / "tailscale-archive-keyring.gpg").touch()
+        self.fake("sha256sum", 'cat >/dev/null; test -z "$CORRUPT"')
+        self.fake("systemctl", "exit 0")
+        self.fake("apt-get", 'echo "$1" >> "$HOME/actions"; echo "$@" >> "$HOME/packages"')
+        self.fake("dpkg-query", 'test -z "$MISSING"; test "${!#}" != "$PARTIAL"; echo installed')
+        self.fake("tailscale", r"""
+            case "$1" in
+              status)
+                if [[ -f $HOME/approved ]]; then STATE=Running; fi
+                echo "{\"BackendState\":\"$STATE\",\"Self\":{\"DNSName\":\"$NODE.example.\",\"Tags\":[\"$TAG\"]}}" ;;
+              debug) echo "{\"RunSSH\":$RUN}" ;;
+              up)
+                test "$*" = "up --ssh=false --advertise-tags=tag:pony-agent"
+                echo up >> "$HOME/actions"
+                touch "$HOME/approved" ;;
+              *) exit 9 ;;
+            esac
+        """)
+
+        def run(state, ok=True, **env):
+            log = self.home / "actions"
+            log.write_text("")
+            result = subprocess.run(["bash", "-c", script, "bash", B],
+                                    env=self.env | dict(STATE=state, NODE=B, TAG="tag:pony-agent", RUN="false") | env,
+                                    text=True, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return log.read_text().splitlines()
+
+        self.assertEqual(run("Running", ok=False, CORRUPT="1"), [])
+        self.assertEqual(run("Stopped", ok=False), [])
+        for invalid in (dict(NODE=A), dict(TAG="tag:wrong"), dict(RUN="true")):
+            self.assertEqual(run("Running", ok=False, **invalid), [])
+        self.assertEqual(run("Running", PARTIAL="clang"), ["update", "install"])
+        packages = (self.home / "packages").read_text()
+        self.assertIn("clang", packages)
+        self.assertNotIn("tailscale", packages)
+        self.assertEqual(run("NeedsLogin", MISSING="1"),
+                         ["update", "install", "update", "install", "up"])
+        self.assertEqual(run("Running"), [])
