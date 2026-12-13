@@ -45,7 +45,7 @@ For an existing guest, repeat full provisioning to add KVM and the tools for the
 
 Full provisioning installs Docker Engine, the Docker CLI and Buildx inside the unprivileged guest. **Membership in the guest's `docker` group gives `sean` root access inside that guest.** The launcher checks the guest's Docker socket and the `overlay2` storage driver as `sean`. It does not share the host's Docker socket. Open a new SSH session to pick up the group membership.
 
-The Debian packages also provide `python` (Python 3), `venv`, ShellCheck, Valgrind, strace, lsof, manual pages, GNU time, DNS tools, zip, tree and `fdfind`. Use Docker for project-specific tools. For a new default, update provisioning and repeat it for each guest.
+The Debian packages also provide `python` (Python 3), `venv`, ShellCheck, Valgrind, strace, lsof, `htop`, manual pages, GNU time, DNS tools, zip, tree and `fdfind`. Use Docker for project-specific tools. For a new default, update provisioning and repeat it for each guest.
 
 If a step fails, fix the reported problem and repeat the command. Start a stopped guest on the host with `sudo incus start NAME`. If the key changes, verify the new fingerprint through Incus before updating the workstation's entry. The launcher refuses to replace a missing guest that already has a trusted key.
 
@@ -59,6 +59,8 @@ scripts/agent-slots/provision --guest agent-host-4a
 ```
 
 Both modes skip the privileged host steps. They need a previously verified guest key. The preview checks for executable files. It runs the installer preview for `llm-skills` and `agent-skills` only when the corresponding checkout exists. Only the apply step runs the tools to check their versions.
+
+Zulip enrollment rejects `~/.config` if its mode includes group or other write permissions. Ansible creates a missing directory with mode `0700`. For an existing directory, the permission task removes only the group and other write bits. This task leaves the contents alone. Ansible stops if the path is a symbolic link, a file or a directory that belongs to another user.
 
 Ansible installs missing tools and clones missing repositories from `main` into `~/.local/share/agent-sync`. It keeps existing tool versions and Git revisions. If `~/.local/share/agent-sync/claude` exists, Ansible updates its Git origin and renames the checkout to `agent-skills` without pulling changes. The preview reports the rename and skips the `agent-skills` installer until the new path exists.
 

@@ -1,0 +1,24 @@
+---
+- name: Check the user configuration directory
+  ansible.builtin.stat:
+    path: "{{ home }}/.config"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  register: config_dir
+
+- name: Refuse an unsafe configuration directory
+  ansible.builtin.assert:
+    that:
+      - config_dir.stat.isdir
+      - config_dir.stat.uid == ssh_dir.stat.uid
+    fail_msg: "{{ home }}/.config must be a real directory owned by the guest user."
+    quiet: true
+  when: config_dir.stat.exists
+
+- name: Set permissions on the user configuration directory
+  ansible.builtin.file:
+    path: "{{ home }}/.config"
+    state: directory
+    follow: false
+    mode: "{{ 'go-w' if config_dir.stat.exists else '0700' }}"
