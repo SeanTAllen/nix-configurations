@@ -64,6 +64,10 @@ Ansible installs missing tools and clones missing repositories from `main` into 
 
 Ansible stops before the rename if both paths exist or if the old checkout has an unexpected origin, local changes or a branch other than `main`. The commit must match the local `origin/main` reference.
 
+Codex needs `codex-code-mode-host` to run tools and `codex-resources/bwrap` to run sandboxed commands. Ansible installs both from the same package as the CLI. Run `scripts/agent-slots/provision --guest NAME` to repair a guest that has only the CLI. If a helper is missing, the preview marks `Install missing tools` as changed.
+
+Ansible checks that existing components match the pinned package before it adds missing files. It stops if it finds helpers without the CLI or if the repair would follow a symlink at `~/.local/bin` or a component. The `~/.local/codex-resources` directory must be a real directory. Ansible keeps existing versions on complete installations.
+
 Ansible installs actionlint 1.7.12 and Gitleaks 8.30.1 in `~/.local/bin` if missing. It checks each download against its SHA-256 digest. This repository’s pre-commit hook runs `gitleaks git`. Debian 13’s Gitleaks package lacks that command.
 
 Ansible uses ponyup to install Corral 0.9.2 if `~/.local/share/ponyup/bin/corral` is missing. It checks the binary and version for this release. It preserves other versions you select after setup. If a different executable in `~/.local/bin/corral` takes precedence, move it before provisioning.
