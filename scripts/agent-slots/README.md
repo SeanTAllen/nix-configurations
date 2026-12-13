@@ -35,6 +35,10 @@ Full provisioning gives the selected guest access to the host’s KVM device. Th
 
 For an existing guest, repeat full provisioning to add KVM and the tools for the Pony test VMs. The command checks the KVM API as `sean` and starts both x86-64 and i386 QEMU with hardware acceleration. Each process exits before it boots an operating system. The launcher requires the default profile alone and refuses a profile device named `kvm`. For an existing local `kvm` device, it checks the type, source, path, UID, mode and `required` setting. It stops on a mismatch.
 
+Full provisioning installs Docker Engine, the Docker CLI and Buildx inside the unprivileged guest. **Membership in the guest's `docker` group gives `sean` root access inside that guest.** The launcher checks the guest's Docker socket and the `overlay2` storage driver as `sean`. It does not share the host's Docker socket. Open a new SSH session to pick up the group membership.
+
+The Debian packages also provide `python` (Python 3), `venv`, ShellCheck, Valgrind, strace, lsof, manual pages, GNU time, DNS tools, zip, tree and `fdfind`. Use Docker for project-specific tools. For a new default, update provisioning and repeat it for each guest.
+
 If a step fails, fix the reported problem and repeat the command. Start a stopped guest on the host with `sudo incus start NAME`. If the key changes, verify the new fingerprint through Incus before updating the workstation's entry. The launcher refuses to replace a missing guest that already has a trusted key.
 
 ## Check or configure an enrolled guest
@@ -51,6 +55,8 @@ Both modes skip the privileged host steps. They need a previously verified guest
 Ansible installs missing tools and clones missing repositories from `main` into `~/.local/share/agent-sync`. It keeps existing tool versions and Git revisions. If `~/.local/share/agent-sync/claude` exists, Ansible updates its Git origin and renames the checkout to `agent-skills` without pulling changes. The preview reports the rename and skips the `agent-skills` installer until the new path exists.
 
 Ansible stops before the rename if both paths exist or if the old checkout has an unexpected origin, local changes or a branch other than `main`. The commit must match the local `origin/main` reference.
+
+Ansible installs actionlint 1.7.12 and Gitleaks 8.30.1 in `~/.local/bin` if missing. It checks each download against its SHA-256 digest. This repository’s pre-commit hook runs `gitleaks git`. Debian 13’s Gitleaks package lacks that command.
 
 Ansible uses ponyup to install Corral 0.9.2 if `~/.local/share/ponyup/bin/corral` is missing. It checks the binary and version for this release. It preserves other versions you select after setup. If a different executable in `~/.local/bin/corral` takes precedence, move it before provisioning.
 

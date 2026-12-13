@@ -20,8 +20,11 @@ if ! grep -Fxq "$slot" <<< "$instances"; then
     echo "Refusing to recreate pinned slot $slot" >&2
     exit 1
   fi
-  incus launch images:debian/13/cloud "$slot"
+  incus launch images:debian/13/cloud "$slot" -c security.privileged=false
 fi
+privileged=$(incus config get "$slot" security.privileged --expanded)
+[[ -z $privileged || $privileged == false ]] ||
+  { echo "Expected an unprivileged guest on $slot" >&2; exit 1; }
 
 guest() {
   incus exec "$slot" -T -- "$@"
@@ -36,6 +39,10 @@ guest bash -e -o pipefail -c '
     { echo "Unexpected guest name or OS" >&2; exit 1; }
   [[ $(systemd-detect-virt) == lxc && $(uname -m) == x86_64 ]] ||
     { echo "Expected an x86_64 Incus container" >&2; exit 1; }
+  # A pending Incus configuration change can differ from the running UID map.
+  read -r inside outside _ < /proc/self/uid_map
+  [[ $inside == 0 && $outside =~ ^[1-9][0-9]*$ ]] ||
+    { echo "Expected guest root to map to a nonzero host UID" >&2; exit 1; }
   [[ $(id -u sean) == 1000 ]] ||
     { echo "Expected UID 1000 for sean" >&2; exit 1; }
   cut -d " " -f 1,2 /home/sean/.ssh/authorized_keys | grep -Fx "ssh-ed25519 $2" >/dev/null ||
@@ -95,7 +102,12 @@ for vm in qemu-system-x86_64 qemu-system-i386; do
   }
   echo "$vm started with KVM API $api as $(id -un)"
 done
+docker=(timeout --kill-after=5 20 docker --host unix:///var/run/docker.sock)
+engine=$("${docker[@]}" info --format '{{.Name}} {{.Driver}}')
+[[ $engine == "$1 overlay2" ]] ||
+  { echo "Expected Docker on $1 with overlay2. Got $engine." >&2; exit 1; }
+"${docker[@]}" buildx version
 CHECK_VM
 )
-guest /usr/sbin/runuser -u sean -- bash -eo pipefail -c "$probe"
+guest /usr/sbin/runuser -u sean -- bash -eo pipefail -c "$probe" bash "$slot"
 printf '\nSLOT_KEY %s\n' "$blob"
