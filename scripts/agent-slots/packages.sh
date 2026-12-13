@@ -2,6 +2,19 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
+state=$(systemctl show -p UnitFileState --value tmp.mount)
+if [[ $state != masked ]]; then
+  systemctl mask tmp.mount
+fi
+fs=$(findmnt -n -o FSTYPE -T /tmp)
+if [[ $fs == tmpfs ]]; then
+  echo "Save any files you need from /tmp. On the host, run sudo incus restart $1. Repeat full provisioning from the workstation." >&2
+  exit 1
+fi
+root=$(stat -c %d /)
+[[ -d /tmp && ! -L /tmp && $(stat -c %d:%a /tmp) == "$root:1777" ]] ||
+  { echo "Expected /tmp on the guest root filesystem with mode 1777." >&2; exit 1; }
+
 install_missing() {
   local package
   local -a missing=()

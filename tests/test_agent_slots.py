@@ -395,9 +395,27 @@ else:
         script = (SCRIPTS / "packages.sh").read_text()
         script = script.replace("/usr/share/keyrings", "$HOME").replace(
             "/etc/apt/sources.list.d", "$HOME")
+        target = self.home / "guest-tmp"
+        script = script.replace("-d /tmp", '-d "$HOME/guest-tmp"').replace(
+            "-L /tmp", '-L "$HOME/guest-tmp"')
         (self.home / "tailscale-archive-keyring.gpg").touch()
         self.fake("sha256sum", 'cat >/dev/null; test -z "$CORRUPT"')
-        self.fake("systemctl", "exit 0")
+        self.fake("systemctl", r"""
+            case "$*" in
+              "mask tmp.mount") test -z "$BAD_MASK"; echo mask >> "$HOME/mounts" ;;
+              "show -p UnitFileState --value tmp.mount") echo "${UNIT_STATE:-masked}" ;;
+              *tailscaled) exit 0 ;;
+              *) exit 8 ;;
+            esac
+        """)
+        self.fake("findmnt", 'test "$*" = "-n -o FSTYPE -T /tmp"; echo "${FS:-btrfs}"')
+        self.fake("stat", r"""
+            case "$*" in
+              "-c %d /") echo 63 ;;
+              "-c %d:%a /tmp") echo "${TMP_STAT:-63:1777}" ;;
+              *) exit 8 ;;
+            esac
+        """)
         self.fake("apt-get", 'echo "$1" >> "$HOME/actions"; echo "$@" >> "$HOME/packages"')
         self.fake("dpkg-query", 'test -z "$MISSING"; test "${!#}" != "$PARTIAL"; echo installed')
         self.fake("tailscale", r"""
@@ -414,15 +432,37 @@ else:
             esac
         """)
 
-        def run(state, ok=True, **env):
+        def run(state, ok=True, error=None, **env):
             log = self.home / "actions"
             log.write_text("")
             result = subprocess.run(["bash", "-c", script, "bash", B],
                                     env=self.env | dict(STATE=state, NODE=B, TAG="tag:pony-agent", RUN="false") | env,
                                     text=True, capture_output=True, timeout=5)
             self.assertEqual(result.returncode == 0, ok, result.stderr)
+            if error:
+                self.assertIn(error, result.stderr)
             return log.read_text().splitlines()
 
+        target.touch()
+        self.assertEqual(run("Running", ok=False, MISSING="1", error="Expected /tmp"), [])
+        target.unlink()
+        target.symlink_to(self.home)
+        self.assertEqual(run("Running", ok=False, MISSING="1", error="Expected /tmp"), [])
+        target.unlink()
+        target.mkdir()
+        masks = self.home / "mounts"
+        self.assertEqual(run("Running", ok=False, MISSING="1", BAD_MASK="1", UNIT_STATE="enabled"), [])
+        self.assertEqual(run("Running", ok=False, MISSING="1", UNIT_STATE="enabled", FS="tmpfs",
+                             error="sudo incus restart " + B), [])
+        self.assertEqual(masks.read_text().splitlines(), ["mask"])
+        self.assertEqual(run("Running", ok=False, MISSING="1", FS="tmpfs",
+                             error="sudo incus restart " + B), [])
+        for value in ("63:777", "64:1777"):
+            self.assertEqual(run("Running", ok=False, MISSING="1", TMP_STAT=value,
+                                 error="Expected /tmp"), [])
+        self.assertEqual(run("Running", UNIT_STATE="masked-runtime"), [])
+        self.assertEqual(run("Running"), [])
+        self.assertEqual(masks.read_text().splitlines(), ["mask", "mask"])
         self.assertEqual(run("Running", ok=False, CORRUPT="1"), [])
         self.assertEqual(run("Stopped", ok=False), [])
         for invalid in (dict(NODE=A), dict(TAG="tag:wrong"), dict(RUN="true")):
