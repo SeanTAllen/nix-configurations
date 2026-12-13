@@ -407,13 +407,18 @@ else:
                 self.assertIn("stricthostkeychecking true", options)
                 self.assertRegex(options, r"(?m)^userknownhostsfile [^ ]*/\.ssh/pony-agent-known_hosts$")
 
+    def tool_paths(self):
+        for base, tools in ((".local/bin", ("codex", "agy", "claude")),
+                            (".local/share/ponyup/bin", ("ponyup", "ponyc", "corral"))):
+            folder = self.home / base
+            folder.mkdir(parents=True, exist_ok=True)
+            for name in tools:
+                yield folder / name
+
     def test_tools_preserve_unexpected_files(self):
         tools = SCRIPTS / "tools.sh"
         self.fake("curl", 'echo download > "$HOME/fetch"; exit 1')
-        for tool in ("codex", "agy", "claude", "ponyup", "ponyc"):
-            base = ".local/share/ponyup/bin" if tool.startswith("pony") else ".local/bin"
-            path = self.home / base / tool
-            path.parent.mkdir(parents=True, exist_ok=True)
+        for path in self.tool_paths():
             path.write_text("preserve")
             for mode in ("check", "apply"):
                 p = subprocess.run(["bash", tools, mode], env=self.env, capture_output=True)
@@ -429,13 +434,106 @@ else:
         self.assertNotEqual(p.returncode, 0)
         self.assertIn(b"checksum", p.stderr)
         self.assertFalse((self.home / ".local/bin/codex").exists())
-        for tool in ("codex", "agy", "claude", "ponyup", "ponyc"):
-            base = ".local/share/ponyup/bin" if tool.startswith("pony") else ".local/bin"
-            path = self.home / base / tool
-            path.parent.mkdir(parents=True, exist_ok=True)
+        for path in self.tool_paths():
             path.symlink_to("/bin/true")
         self.assertNotIn(b"changed", subprocess.check_output(["bash", tools, "apply"], env=self.env))
         self.assertEqual((self.home / "fetch").read_text(), "download\n")
+
+    def test_corral_install_and_retry(self):
+        local = self.home / ".local/bin"
+        pony = self.home / ".local/share/ponyup/bin"
+        for folder in (local, pony):
+            folder.mkdir(parents=True)
+        for tool in ("codex", "agy", "claude"):
+            (local / tool).symlink_to("/bin/true")
+        for tool in ("ponyup", "corral"):
+            (local / tool).symlink_to("/bin/false")
+        (pony / "ponyc").symlink_to("/bin/true")
+        self.fake(str(pony / "ponyup"), r"""
+            test "$2 $3 $4" = "corral release 0.9.2"
+            dest="$HOME/.local/share/ponyup/corral-release-0.9.2-x86_64-linux/bin"
+            link="$HOME/.local/share/ponyup/bin/corral"
+            echo "$1" >> "$HOME/installs"
+            case "$1" in
+              update)
+                if [[ -n $BAD_UPDATE ]]; then
+                  ln -s "$HOME/binary" "$link"
+                  exit 1
+                fi
+                if [[ -f $dest/corral ]]; then exit 0; fi
+                mkdir -p "$dest"
+                cp "$HOME/binary" "$dest/corral" ;;
+              select) test -x "$dest/corral" ;;
+              *) exit 1 ;;
+            esac
+            ln -s "$dest/corral" "$link"
+        """)
+        self.fake("binary", r"""
+            test "$1" = version
+            echo run >> "$HOME/runs"
+            test -z "$BAD_VERSION"
+            echo "version: ${VERSION:-0.9.2}"
+        """)
+        self.fake("sha256sum", r"""
+            test "$1" = --check
+            read -r digest path
+            test "$digest" = 08f15182b28ff8267c5b8b184e2eb8fc5141099882373978902cf87c375caa2c
+            test "$path" = "$HOME/.local/share/ponyup/bin/corral"
+            test -z "$CORRUPT"
+        """)
+
+        def run(mode, ok=True, **env):
+            result = subprocess.run(["bash", SCRIPTS / "tools.sh", mode], env=self.env | env,
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return result.stdout.splitlines()
+
+        installs = self.home / "installs"
+        runs = self.home / "runs"
+        selected = pony / "corral"
+        for mode in ("check", "apply"):
+            run(mode, ok=False)
+            self.assertEqual((local / "corral").readlink(), Path("/bin/false"))
+        shadow = local / "corral"
+        shadow.unlink()
+        shadow.symlink_to(pony.parent / "corral-release-0.9.2-x86_64-linux/bin/corral")
+        run("apply", ok=False)
+        self.assertTrue(shadow.is_symlink())
+        shadow.unlink()
+        shadow.mkdir()
+        self.assertIn("changed", run("check"))
+        self.assertFalse(installs.exists())
+        run("apply", ok=False, BAD_UPDATE="1")
+        self.assertFalse(selected.is_symlink())
+        selected.symlink_to(self.home / "binary")
+        self.assertIn("changed", run("check"))
+        self.assertEqual(selected.readlink(), self.home / "binary")
+        self.assertFalse(runs.exists())
+        for _ in range(2):
+            run("apply", ok=False)
+            self.assertFalse(runs.exists())
+            self.assertTrue(selected.is_file())
+        selected.unlink()
+        run("apply", ok=False, CORRUPT="1")
+        self.assertFalse(selected.is_symlink())
+        self.assertIn("changed", run("check"))
+        self.assertFalse(runs.exists())
+        run("apply", ok=False, VERSION="0.9.1")
+        self.assertFalse(selected.is_symlink())
+        self.assertIn("changed", run("apply"))
+        self.assertNotIn("changed", run("check"))
+        self.assertNotIn("changed", run("apply"))
+        run("apply", ok=False, CORRUPT="1")
+        self.assertEqual(runs.read_text().splitlines(), ["run"] * 3)
+        self.assertTrue(selected.is_file())
+        selected.unlink()
+        selected.symlink_to(self.home / "binary")
+        self.assertNotIn("changed", run("apply", VERSION="0.9.1", CORRUPT="1"))
+        self.assertEqual(runs.read_text().splitlines(), ["run"] * 4)
+        run("apply", ok=False, BAD_VERSION="1")
+        self.assertEqual(selected.readlink(), self.home / "binary")
+        self.assertEqual(installs.read_text().splitlines(),
+                         ["update", "update", "update", "select", "update", "select"])
 
     def test_bootstrap_access_and_vm_probe(self):
         script = (SCRIPTS / "host.sh").read_text()

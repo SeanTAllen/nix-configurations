@@ -52,6 +52,17 @@ Ansible installs missing tools and clones missing repositories from `main` into 
 
 Ansible stops before the rename if both paths exist or if the old checkout has an unexpected origin, local changes or a branch other than `main`. The commit must match the local `origin/main` reference.
 
+Ansible uses ponyup to install Corral 0.9.2 if `~/.local/share/ponyup/bin/corral` is missing. It checks the binary and version for this release. It preserves other versions you select after setup. If a different executable in `~/.local/bin/corral` takes precedence, move it before provisioning.
+
+If the first installation stops with a different version selected, move the conflicting link aside on the guest. Repeat provisioning from the workstation. If the checksum fails again, keep the guest idle. Ponyup cannot remove the selected release. Run these commands as `sean` in the guest to switch releases and replace the damaged copy. Repeat provisioning to verify it.
+
+```sh
+~/.local/share/ponyup/bin/ponyup update corral release 0.9.1
+~/.local/share/ponyup/bin/ponyup select corral release 0.9.1
+~/.local/share/ponyup/bin/ponyup remove corral release 0.9.2
+~/.local/share/ponyup/bin/ponyup update corral release 0.9.2
+```
+
 The installers in `SeanTAllen/agent-skills` and `ponylang/llm-skills` define the shared settings and skills. Provisioning restores the values they manage. Make changes in the source repositories. Provisioning can overwrite edits you make on an individual guest.
 
 Provisioning stops if an installer reports a path it would skip or if SSH files or Git settings conflict. Resolve the conflict on the guest before running the command again.

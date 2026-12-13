@@ -5,7 +5,7 @@ bin=$HOME/.local/bin
 pony=$HOME/.local/share/ponyup/bin
 export PATH="$bin:$pony:$PATH"
 
-for path in "$bin"/{codex,agy,claude} "$pony"/{ponyup,ponyc}; do
+for path in "$bin"/{codex,agy,claude} "$pony"/{ponyup,ponyc,corral}; do
   if [[ -e $path || -L $path ]] && [[ ! -f $path || ! -x $path ]]; then
     echo "Expected an executable at $path" >&2
     exit 1
@@ -17,10 +17,27 @@ fetch() {
   echo "$2  $work/download" | "sha${3:-256}sum" --check
 }
 
+corral=$pony/corral
+if [[ -L $bin/corral && ! -e $bin/corral ]]; then
+  echo "Resolve the dangling link at $bin/corral before provisioning." >&2
+  exit 1
+fi
+if [[ -f $bin/corral && -x $bin/corral && ! $bin/corral -ef $corral ]]; then
+  echo "$bin/corral would override the ponyup selection. Move it before provisioning." >&2
+  exit 1
+fi
+
+new_corral=false
+cleanup() {
+  if [[ $new_corral == true && -L $corral ]]; then rm -- "$corral"; fi
+  if [[ -f $work/download ]]; then rm -- "$work/download"; fi
+  rmdir "$work"
+}
+
 if [[ $mode == apply ]]; then
   mkdir -p "$bin"
   work=$(mktemp -d)
-  trap 'if [[ -f $work/download ]]; then rm -- "$work/download"; fi; rmdir "$work"' EXIT
+  trap cleanup EXIT
 fi
 
 if [[ ! -x $bin/codex ]]; then
@@ -71,7 +88,36 @@ if [[ ! -x $pony/ponyc ]]; then
   fi
 fi
 
+release=0.9.2
+target=$pony/../corral-release-$release-x86_64-linux/bin/corral
+pending=$pony/../.corral-install-pending
+if [[ ! -x $corral || -d $pending ]]; then
+  echo changed
+  if [[ $mode == apply && ! -x $corral ]]; then
+    mkdir -p "$pending"
+    new_corral=true
+    "$pony/ponyup" update corral release "$release"
+    if [[ ! -e $corral && ! -L $corral ]]; then
+      "$pony/ponyup" select corral release "$release"
+    fi
+  fi
+fi
+
 if [[ $mode == apply ]]; then
+  if [[ -d $pending || $corral -ef $target ]]; then
+    [[ $corral -ef $target ]] ||
+      { echo "Expected ponyup to select Corral $release." >&2; exit 1; }
+    digest=08f15182b28ff8267c5b8b184e2eb8fc5141099882373978902cf87c375caa2c
+    echo "$digest  $corral" | sha256sum --check
+    version=$("$corral" version)
+    [[ $version == "version: $release" ]] ||
+      { echo "Expected Corral $release." >&2; exit 1; }
+    if [[ -d $pending ]]; then rmdir "$pending"; fi
+    new_corral=false
+    echo "$version"
+  else
+    "$corral" version
+  fi
   codex --version
   claude --version
   agy --version
