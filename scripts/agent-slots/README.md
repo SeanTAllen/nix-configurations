@@ -29,6 +29,8 @@ scripts/agent-slots/provision agent-host-4b
 
 Enter the host sudo password. The launcher uses Incus to create a missing guest from `images:debian/13/cloud` and install Debian packages. On first login, open the Tailscale URL privately and approve `tag:pony-agent`. Keep Tailscale SSH off. The launcher checks the guest SSH host key through Incus and records it in the workstation's `known_hosts` before Ansible connects directly over the tailnet.
 
+Full provisioning masks Debian’s `tmp.mount` so builds use the guest disk for `/tmp`. If the guest still uses a RAM mount, the launcher stops. This can happen on the first run for a new or existing guest. Wait until the guest is idle. Save any files you need from `/tmp`. A restart discards the contents of the RAM mount. Run `sudo incus restart NAME` on the host. Repeat full provisioning from the workstation. The launcher checks that `/tmp` uses the guest root filesystem and has mode `1777`.
+
 If a step fails, fix the reported problem and repeat the command. Start a stopped guest on the host with `sudo incus start NAME`. If the key changes, verify the new fingerprint through Incus before updating the workstation's entry. The launcher refuses to replace a missing guest that already has a trusted key.
 
 ## Check or configure an enrolled guest
