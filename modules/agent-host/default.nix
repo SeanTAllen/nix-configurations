@@ -19,7 +19,7 @@ in
     automatic = true;
     dates = "weekly";
   };
-  environment.systemPackages = [ pkgs.git ];
+  environment.systemPackages = [ pkgs.git pkgs.htop ];
   time.timeZone = "America/New_York";
   users.users.sean = {
     isNormalUser = true;
