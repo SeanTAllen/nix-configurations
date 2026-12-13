@@ -1,4 +1,12 @@
 ---
+- name: Rename the managed checkout to agent-skills
+  ansible.builtin.script:
+    cmd: "migrate-skills.sh {{ 'check' if ansible_check_mode else 'apply' }}"
+    executable: /bin/bash
+  check_mode: false
+  register: migration
+  changed_when: "'changed' in migration.stdout_lines"
+
 - name: Check out the Pony configuration on first use
   ansible.builtin.git:
     repo: "https://github.com/{{ item }}.git"
@@ -6,6 +14,7 @@
     version: main
     update: false
     single_branch: true
+  when: not (migration.changed and item == 'SeanTAllen/agent-skills')
   loop: "{{ skill_sources }}"
   environment:
     GIT_TERMINAL_PROMPT: '0'

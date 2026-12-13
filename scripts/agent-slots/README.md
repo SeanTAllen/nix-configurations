@@ -40,9 +40,13 @@ scripts/agent-slots/provision --check agent-host-4a
 scripts/agent-slots/provision --guest agent-host-4a
 ```
 
-Both modes skip the privileged host steps. They need a previously verified guest key. The preview checks for executable files and runs the installer preview in each existing checkout. Only the apply step runs the tools to check their versions.
+Both modes skip the privileged host steps. They need a previously verified guest key. The preview checks for executable files. It runs the installer preview for `llm-skills` and `agent-skills` only when the corresponding checkout exists. Only the apply step runs the tools to check their versions.
 
-Ansible installs missing tools and uses dedicated checkouts in `~/.local/share/agent-sync`. It leaves existing versions and Git revisions in place. The installers in `SeanTAllen/claude` and `ponylang/llm-skills` define the shared settings and skills. Provisioning restores the values they manage. Make changes in the source repositories. Provisioning can overwrite edits you make on an individual guest.
+Ansible installs missing tools and clones missing repositories from `main` into `~/.local/share/agent-sync`. It keeps existing tool versions and Git revisions. If `~/.local/share/agent-sync/claude` exists, Ansible updates its Git origin and renames the checkout to `agent-skills` without pulling changes. The preview reports the rename and skips the `agent-skills` installer until the new path exists.
+
+Ansible stops before the rename if both paths exist or if the old checkout has an unexpected origin, local changes or a branch other than `main`. The commit must match the local `origin/main` reference.
+
+The installers in `SeanTAllen/agent-skills` and `ponylang/llm-skills` define the shared settings and skills. Provisioning restores the values they manage. Make changes in the source repositories. Provisioning can overwrite edits you make on an individual guest.
 
 Provisioning stops if an installer reports a path it would skip or if SSH files or Git settings conflict. Resolve the conflict on the guest before running the command again.
 

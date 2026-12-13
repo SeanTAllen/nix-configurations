@@ -8,7 +8,7 @@
     home: /home/sean
     skill_sources:
       - ponylang/llm-skills
-      - SeanTAllen/claude
+      - SeanTAllen/agent-skills
     mirrors: "{{ home }}/.local/share/agent-sync"
   tasks:
     - name: Require one slot and the controller's verified inputs

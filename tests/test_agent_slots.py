@@ -223,7 +223,7 @@ class Provision(unittest.TestCase):
 
     def test_skills_install_once_and_reject_dirty_mirrors(self):
         base = self.home / ".local/share/agent-sync"
-        repos = ("ponylang/llm-skills", "SeanTAllen/claude")
+        repos = ("ponylang/llm-skills", "SeanTAllen/agent-skills")
         for source in repos:
             repo = base / Path(source).name
             repo.mkdir(parents=True)
@@ -231,10 +231,11 @@ class Provision(unittest.TestCase):
 import pathlib, sys
 name = pathlib.Path.cwd().name
 args = ['--claude', '--codex', '--antigravity']
-if name == 'claude':
+if name == 'agent-skills':
     args += ['--profile', 'pony']
 log = pathlib.Path.home() / (name + '.log')
 if '--dry-run' in sys.argv:
+    assert sys.argv[1:] == ['--dry-run', *args]
     if (log.parent / (name + '.edited')).exists():
         print((log.parent / (name + '.edited')).read_text())
     else:
@@ -257,8 +258,10 @@ else:
         def run(mode):
             return subprocess.run(["bash", SCRIPTS / "skills.sh", mode, *repos], env=self.env,
                                   text=True, capture_output=True)
-        self.assertIn("changed", run("check").stdout)
-        for name in ("llm-skills", "claude"):
+        preview = run("check")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn("changed", preview.stdout)
+        for name in ("llm-skills", "agent-skills"):
             self.assertFalse((self.home / f"{name}.log").exists())
             dirty = base / name / "other"
             dirty.touch()
@@ -277,7 +280,7 @@ else:
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertNotIn("changed", second.stdout)
         for name, message in (("llm-skills", "Claude Code: skip (blocked skills directory): x"),
-                              ("claude", "  skip (existing path): x")):
+                              ("agent-skills", "  skip (existing path): x")):
             edited = self.home / f"{name}.edited"
             edited.write_text(message)
             for mode in ("check", "apply"):
@@ -287,7 +290,7 @@ else:
             edited.unlink()
             self.assertEqual((self.home / f"{name}.log").read_text(), "installed")
 
-        edited = self.home / "claude.edited"
+        edited = self.home / "agent-skills.edited"
         for message in ("  replace settings: x", "  replace managed preferences: x"):
             with self.subTest(message=message):
                 edited.write_text(message)
@@ -431,3 +434,104 @@ else:
         self.assertEqual(run("NeedsLogin", MISSING="1"),
                          ["update", "install", "update", "install", "up"])
         self.assertEqual(run("Running"), [])
+
+
+class SkillMigration(unittest.TestCase):
+    old_url = "https://github.com/SeanTAllen/claude.git"
+    new_url = "https://github.com/SeanTAllen/agent-skills.git"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.env = dict(HOME=tmp.name, PATH=os.environ["PATH"], GIT_CONFIG_NOSYSTEM="1")
+        base = Path(tmp.name) / ".local/share/agent-sync"
+        self.old = base / "claude"
+        self.new = base / "agent-skills"
+        self.old.mkdir(parents=True)
+        self.git("init", "-q", "-b", "main")
+        self.git("remote", "add", "origin", self.old_url)
+        self.git("commit", "--allow-empty", "-qm", "installed")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Test", "-c", "user.email=t@example.invalid", *args],
+            cwd=self.old if self.old.exists() else self.new, env=self.env, text=True).strip()
+
+    def migrate(self, mode, ok=True, error=None):
+        p = subprocess.run(["bash", SCRIPTS / "migrate-skills.sh", mode],
+                           env=self.env, capture_output=True, text=True)
+        self.assertEqual(p.returncode == 0, ok, p.stderr)
+        if error:
+            self.assertIn(error, p.stderr)
+        return p.stdout.splitlines()
+
+    def test_missing_or_rewritten_origin(self):
+        self.git("config", "url.https://example.invalid/.insteadOf", self.old_url)
+        for mode in ("check", "apply"):
+            self.migrate(mode, ok=False)
+            self.assertTrue(self.old.is_dir())
+            self.assertEqual(self.git("config", "--local", "remote.origin.url"), self.old_url)
+        self.git("config", "--unset", "remote.origin.url")
+        for mode in ("check", "apply"):
+            self.migrate(mode, ok=False, error="remote.origin.url")
+            self.assertTrue(self.old.is_dir())
+            self.assertFalse(self.new.exists())
+
+    def test_preview_apply_and_repeat(self):
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.migrate("check"), ["changed"])
+        self.assertTrue(self.old.is_dir())
+        self.assertFalse(self.new.exists())
+        self.assertEqual(self.git("remote", "get-url", "origin"), self.old_url)
+        self.assertEqual(self.migrate("apply"), ["changed"])
+        self.assertFalse(self.old.exists())
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("remote", "get-url", "origin"), self.new_url)
+        for mode in ("check", "apply"):
+            self.assertEqual(self.migrate(mode), [])
+
+    def test_resume_after_origin_change(self):
+        self.git("remote", "set-url", "origin", self.new_url)
+        self.assertEqual(self.migrate("apply"), ["changed"])
+        self.assertTrue(self.new.is_dir())
+        self.assertFalse(self.old.exists())
+
+    def test_preserve_conflicting_paths(self):
+        self.new.mkdir()
+        for mode in ("check", "apply"):
+            self.migrate(mode, ok=False)
+            self.assertEqual(list(self.new.iterdir()), [])
+            self.assertEqual(self.git("remote", "get-url", "origin"), self.old_url)
+        self.new.rmdir()
+        self.new.symlink_to("missing")
+        self.migrate("check", ok=False)
+        self.migrate("apply", ok=False)
+        self.assertTrue(self.new.is_symlink())
+        self.assertEqual(self.git("remote", "get-url", "origin"), self.old_url)
+        self.new.unlink()
+        self.old.rename(self.old.with_name("other"))
+        self.old.symlink_to("other")
+        self.migrate("apply", ok=False)
+        self.assertTrue(self.old.is_symlink())
+
+    def test_reject_unexpected_checkout(self):
+        def reject():
+            url = self.git("remote", "get-url", "origin")
+            for mode in ("check", "apply"):
+                self.migrate(mode, ok=False)
+                self.assertFalse(self.new.exists())
+                self.assertEqual(self.git("remote", "get-url", "origin"), url)
+
+        self.git("remote", "set-url", "origin", "https://example.invalid/other")
+        reject()
+        self.git("remote", "set-url", "origin", self.old_url)
+        dirty = self.old / "untracked"
+        dirty.touch()
+        reject()
+        dirty.unlink()
+        self.git("switch", "-qc", "work")
+        reject()
+        self.git("switch", "-q", "main")
+        self.git("commit", "--allow-empty", "-qm", "local commit")
+        reject()

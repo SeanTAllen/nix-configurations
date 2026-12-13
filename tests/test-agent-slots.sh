@@ -13,8 +13,8 @@ for name in config pony-agent-known_hosts pony-agent-{github,homelab}{,.pub}; do
 done
 cp -R scripts/agent-slots "$dir/slot"
 # The NixOS test host has no /bin/bash. The real guest uses Debian.
-sed -i "s|executable: /bin/bash|executable: $(command -v bash)|" "$dir/slot/site.yml"
-for script in tools.sh git-config.sh skills.sh; do
+sed -i "s|executable: /bin/bash|executable: $(command -v bash)|" "$dir/slot/site.yml" "$dir/slot/skills.yml"
+for script in tools.sh git-config.sh; do
   echo 'exit 1' > "$dir/slot/$script"
 done
 echo 'echo rejected-guest >&2; exit 1' > "$dir/slot/verify.sh"
@@ -95,3 +95,39 @@ if run_play; then
 fi
 grep -q pony-agent-github "$dir/log"
 grep -qx keep "$dir/home/.ssh/pony-agent-github"
+
+export GIT_ALLOW_PROTOCOL=file
+trap 'cat "$dir/log" >&2' ERR
+base=$HOME/.local/share/agent-sync
+for source in ponylang/llm-skills SeanTAllen/claude; do
+  repo="$base/${source#*/}"
+  git init -q -b main "$repo"
+  git -C "$repo" remote add origin "https://github.com/$source.git"
+  echo 'print("  up to date: fixture")' > "$repo/install.py"
+  git -C "$repo" add install.py
+  git -C "$repo" -c user.name=Test -c user.email=test@example.invalid commit -qm fixture
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD
+done
+cat > "$dir/test.yml" <<YAML
+- hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    mirrors: "$base"
+    skill_sources: "{{ (lookup('ansible.builtin.file', '$playbook') | from_yaml)[0].vars.skill_sources }}"
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - skill_sources == ['ponylang/llm-skills', 'SeanTAllen/agent-skills']
+    - ansible.builtin.import_tasks: $dir/slot/skills.yml
+YAML
+
+run_play --check
+grep -q 'changed=1 ' "$dir/log"
+test ! -e "$base/agent-skills"
+test "$(git -C "$base/claude" remote get-url origin)" = https://github.com/SeanTAllen/claude.git
+run_play
+test ! -e "$base/claude"
+test "$(git -C "$base/agent-skills" remote get-url origin)" = https://github.com/SeanTAllen/agent-skills.git
+run_play
+grep -q 'changed=0 ' "$dir/log"
