@@ -47,26 +47,100 @@ YAML
 run_play() {
   local status=0
   ansible-playbook -i localhost, --diff "$dir/test.yml" "$@" > "$dir/log" 2>&1 || status=$?
-  if grep -q 'private-fixture' "$dir/log"; then
+  if grep -q 'private-fixture' "$dir/log" || grep -Fq -f "$dir/public-blobs" "$dir/log"; then
     echo 'A credential appeared in Ansible output' >&2
     exit 1
   fi
   return "$status"
 }
 
+authorized=$dir/home/.ssh/authorized_keys
+login=$dir/inputs/herdr.pub
+for name in admin current unrelated; do
+  ssh-keygen -q -t ed25519 -N '' -f "$dir/$name"
+done
+awk '{print $1, $2, "sean-herdr"}' "$dir/current.pub" > "$login"
+# The synthetic key contains plus signs to test regexp escaping.
+echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPr6+vr6+vr6+vr6+vr6+vr6+vr6+vr6+vr6+vr6+vr6 sean-herdr' > "$dir/next-login"
+awk '{print $2}' "$dir/admin.pub" "$dir/current.pub" "$dir/unrelated.pub" "$dir/next-login" > "$dir/public-blobs"
+cp "$dir/admin.pub" "$dir/before"
+printf '# caf\351\n' >> "$dir/before"
+awk '{print "restrict", $1, $2, "sean-herdr"; print $1, $2, "sean-herdr-extra"}' "$dir/unrelated.pub" >> "$dir/before"
+cp "$dir/before" "$authorized"
 run_play --check
-test -z "$(ls -A "$dir/home/.ssh")"
+cmp "$dir/before" "$authorized"
+test "$(ls -A "$dir/home/.ssh")" = authorized_keys
+reject_unsafe_login() {
+  local present=false
+  if [[ -e $authorized ]]; then present=true; fi
+  if run_play "$@"; then
+    echo 'Accepted an unsafe authorized_keys file' >&2
+    exit 1
+  fi
+  grep -q 'Check the guest login file' "$dir/log"
+  test ! -e "$dir/home/.ssh/config"
+  if "$present"; then cmp "$dir/before" "$authorized"; fi
+}
+printf '# note\rtext\n' >> "$authorized"
+cp "$authorized" "$dir/unsafe"
+if run_play; then exit 1; fi
+grep -q 'Reject embedded carriage returns' "$dir/log"
+cmp "$dir/unsafe" "$authorized"
+test ! -e "$dir/home/.ssh/config"
+cp "$dir/before" "$authorized"
+reject_unsafe_login -e '{"ssh_dir":{"stat":{"uid":-1}}}'
+ln "$authorized" "$dir/other"
+reject_unsafe_login
+unlink "$dir/other"
+chmod 644 "$authorized"
+reject_unsafe_login
+chmod 600 "$authorized"
+mv "$authorized" "$dir/other"
+mv "$login" "$dir/saved"
+: > "$login"
+reject_unsafe_login
+test ! -e "$authorized"
+mv "$dir/saved" "$login"
+ln -s "$dir/other" "$authorized"
+reject_unsafe_login
+unlink "$authorized"
+mv "$dir/other" "$authorized"
 sed '/^Host github.com pony-macos-air/,$d' scripts/agent-slots/ssh_config | sed '$d' > "$dir/home/.ssh/config"
 echo unrelated > "$dir/home/.ssh/known_hosts"
 run_play
 grep -qx unrelated "$dir/home/.ssh/known_hosts"
+cat "$dir/before" "$login" > "$dir/after"
+cmp "$dir/after" "$authorized"
+test "$(stat -c %a "$authorized")" = 600
+test ! -e "$dir/home/.ssh/herdr.pub"
 for input in "$dir"/inputs/*; do
+  if [[ $input == "$login" ]]; then continue; fi
   output="$dir/home/.ssh/${input##*/}"
   cmp "$input" "$output"
   test "$(stat -c %a "$output")" = 600
 done
 run_play
 grep -q 'changed=0' "$dir/log"
+cat "$dir/next-login" >> "$login"
+run_play --check
+grep -q 'changed=1 ' "$dir/log"
+cmp "$dir/after" "$authorized"
+run_play
+cat "$dir/before" "$login" > "$dir/overlap"
+cmp "$dir/overlap" "$authorized"
+run_play
+grep -q 'changed=0 ' "$dir/log"
+cp "$dir/next-login" "$login"
+awk '{printf "%s %s\tsean-herdr  ", $1, $2}' "$dir/current.pub" >> "$authorized"
+run_play
+cat "$dir/before" "$login" > "$dir/rotated"
+cmp "$dir/rotated" "$authorized"
+: > "$login"
+run_play
+cmp "$dir/before" "$authorized"
+run_play
+grep -q 'changed=0' "$dir/log"
+cp "$dir/next-login" "$login"
 key="$dir/home/.ssh/pony-agent-github"
 mv "$dir/home/.ssh/config" "$dir/original-config"
 reject_unsafe_key() {
@@ -76,6 +150,7 @@ reject_unsafe_key() {
   fi
   grep -q pony-agent-github "$dir/log"
   test ! -e "$dir/home/.ssh/config"
+  cmp "$dir/before" "$authorized"
 }
 chmod 644 "$key"
 reject_unsafe_key

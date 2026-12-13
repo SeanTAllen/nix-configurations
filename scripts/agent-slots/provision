@@ -4,6 +4,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -72,6 +73,22 @@ def bootstrap(slot, expected, pins, ssh_args):
 
 def prepare_keys(work):
     used = {ADMIN}
+    logins = []
+    for number, line in enumerate((HERE / "herdr.pub").read_text().splitlines(), 1):
+        location = f"herdr.pub:{number}"
+        if not re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/]+", line):
+            sys.exit(f"{location}: expected one Ed25519 key without a comment")
+        result = subprocess.run(["ssh-keygen", "-lf", "-"], input=line + "\n",
+                                text=True, capture_output=True)
+        if result.returncode:
+            sys.exit(f"{location}: invalid Ed25519 public key")
+        login = line.split()[1]
+        if login in used:
+            sys.exit(f"{location}: duplicate Herdr or admin key")
+        used.add(login)
+        logins.append(f"{line} sean-herdr\n")
+    (work / "herdr.pub").write_text("".join(logins))
+
     for name in ("github", "homelab"):
         public = (VAULT / f"{name}.pub").read_text().split()
         path = work / f"pony-agent-{name}"
@@ -83,7 +100,7 @@ def prepare_keys(work):
         if actual[:2] != public[:2] or actual[0] != "ssh-ed25519":
             sys.exit(f"Wrong key for {name}")
         if actual[1] in used:
-            sys.exit("The admin, GitHub and homelab identities must all be different")
+            sys.exit("The admin, Herdr, GitHub and homelab identities must all be different")
         used.add(actual[1])
         (work / f"pony-agent-{name}.pub").write_text(" ".join(public) + "\n")
 

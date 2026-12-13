@@ -47,6 +47,51 @@
   loop_control:
     index_var: idx
 
+- name: Check the guest login file
+  ansible.builtin.stat:
+    path: "{{ home }}/.ssh/authorized_keys"
+    get_checksum: false
+  register: logins
+  failed_when: >-
+    not logins.stat.exists or not logins.stat.isreg or
+    logins.stat.uid != ssh_dir.stat.uid or logins.stat.nlink != 1 or
+    logins.stat.mode != '0600'
+
+- name: Manage Herdr logins on the guest
+  vars:
+    login_file: "{{ home }}/.ssh/authorized_keys"
+    desired: "{{ lookup('ansible.builtin.file', controller_dir + '/herdr.pub').splitlines() }}"
+  no_log: true
+  # Latin-1 preserves bytes in comments that use other encodings.
+  block:
+    # Ansible would split a comment at a bare carriage return and activate the next field.
+    - name: Reject embedded carriage returns before editing login entries
+      ansible.builtin.command:
+        argv: [grep, -aq, "\r.", "{{ login_file }}"]
+      environment:
+        LC_ALL: C
+      register: embedded_cr
+      check_mode: false
+      changed_when: false
+      failed_when: embedded_cr.rc != 1
+
+    - name: Add each Herdr login
+      ansible.builtin.lineinfile:
+        path: "{{ login_file }}"
+        encoding: latin-1
+        line: "{{ item }}"
+      loop: "{{ desired }}"
+      diff: false
+
+    - name: Remove retired Herdr logins
+      ansible.builtin.replace:
+        path: "{{ login_file }}"
+        encoding: latin-1
+        # Skip exact matches for active keys. Remove only plain keys with the reserved comment.
+        regexp: >-
+          ^(?!(?:{{ desired | map('regex_escape') | join('|') }})$)[ \t]*ssh-ed25519[ \t]+[A-Za-z0-9+/]+[ \t]+sean-herdr[ \t]*(?:\n|$)
+      diff: false
+
 - name: Install the two identities and their trust settings
   ansible.builtin.copy:
     src: "{{ controller_dir }}/{{ item }}"
