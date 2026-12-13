@@ -1,0 +1,28 @@
+name: Agent slot provisioning
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/agent-slots.yml'
+      - 'scripts/agent-slots/**'
+      - 'tests/test-agent-slots.sh'
+      - 'tests/test_agent_slots.py'
+
+permissions:
+  contents: read
+
+jobs:
+  provisioning:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Test credentials with disposable files
+        env:
+          PACKAGES: .#nixosConfigurations.agent-host-4.pkgs
+        run: |
+          nix shell "$PACKAGES.shellcheck" -c shellcheck scripts/agent-slots/*.sh tests/test-agent-slots.sh
+          nix shell "$PACKAGES.ansible" "$PACKAGES.python3" -c bash tests/test-agent-slots.sh

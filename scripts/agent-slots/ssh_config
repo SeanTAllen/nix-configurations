@@ -1,0 +1,17 @@
+Host pony-rpi4-32 pony-rpi4-64
+    User pi
+
+Host pony-macos-air pony-windows perf-tester pony-rpi4-32 pony-rpi4-64
+    IdentityFile ~/.ssh/pony-agent-homelab
+    IdentitiesOnly yes
+
+Host github.com
+    User git
+    IdentityFile ~/.ssh/pony-agent-github
+    IdentitiesOnly yes
+
+Host github.com pony-macos-air pony-windows perf-tester pony-rpi4-32 pony-rpi4-64
+    UserKnownHostsFile ~/.ssh/pony-agent-known_hosts
+    GlobalKnownHostsFile /dev/null
+    StrictHostKeyChecking yes
+    UpdateHostKeys no

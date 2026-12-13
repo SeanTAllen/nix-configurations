@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+install_missing() {
+  local package
+  local -a missing=()
+  for package in "$@"; do
+    if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) != installed ]]; then
+      missing+=("$package")
+    fi
+  done
+  if (( ${#missing[@]} )); then
+    apt-get update -o APT::Update::Error-Mode=any
+    apt-get install -y --no-install-recommends --no-upgrade "${missing[@]}"
+  fi
+}
+
+install_missing curl ca-certificates
+key=/usr/share/keyrings/tailscale-archive-keyring.gpg
+digest=3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39
+if [[ ! -f $key ]]; then
+  tmp=$(mktemp)
+  trap 'rm -- "$tmp"' EXIT
+  curl -fsSL --retry 3 https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg -o "$tmp"
+  echo "$digest  $tmp" | sha256sum -c -
+  install -m 0644 "$tmp" "$key"
+fi
+echo "$digest  $key" | sha256sum -c -
+repo=/etc/apt/sources.list.d/tailscale.list
+source="deb [signed-by=$key] https://pkgs.tailscale.com/stable/debian trixie main"
+if [[ ! -f $repo ]]; then
+  printf '%s\n' "$source" > "$repo"
+fi
+[[ $(cat "$repo") == "$source" ]] || { echo "Unexpected $repo" >&2; exit 1; }
+
+install_missing tailscale build-essential clang cmake git libclang-rt-dev lldb \
+  make xz-utils zlib1g-dev python3-pip wget libssl-dev systemtap-sdt-dev gh jq \
+  file unzip ripgrep rsync ninja-build pkg-config
+
+systemctl is-enabled --quiet tailscaled || systemctl enable tailscaled
+systemctl is-active --quiet tailscaled || systemctl start tailscaled
+state=$(tailscale status --json | jq -er .BackendState)
+case "$state" in
+  NeedsLogin) tailscale up --ssh=false --advertise-tags=tag:pony-agent ;;
+  Running) ;;
+  *) echo "Check tailscaled state: $state" >&2; exit 1 ;;
+esac
+tailscale status --json | jq -e --arg slot "$1" '
+  .BackendState == "Running" and .Self.Tags == ["tag:pony-agent"] and
+  (.Self.DNSName | split(".")[0]) == $slot' ||
+  { echo "Check Tailscale state, guest name and tag on $1" >&2; exit 1; }
+tailscale debug prefs | jq -e '.RunSSH == false' ||
+  { echo "Check that Tailscale SSH is off on $1" >&2; exit 1; }

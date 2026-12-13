@@ -1,0 +1,19 @@
+---
+- name: Check out the Pony configuration on first use
+  ansible.builtin.git:
+    repo: "https://github.com/{{ item }}.git"
+    dest: "{{ mirrors }}/{{ item | basename }}"
+    version: main
+    update: false
+    single_branch: true
+  loop: "{{ skill_sources }}"
+  environment:
+    GIT_TERMINAL_PROMPT: '0'
+
+- name: Install the Pony profile and skills for all three CLIs
+  ansible.builtin.script:
+    cmd: "skills.sh {{ 'check' if ansible_check_mode else 'apply' }} {{ skill_sources | join(' ') }}"
+    executable: /bin/bash
+  check_mode: false
+  register: skills
+  changed_when: "'changed' in skills.stdout_lines"

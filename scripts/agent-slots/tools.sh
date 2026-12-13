@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mode=$1
+bin=$HOME/.local/bin
+pony=$HOME/.local/share/ponyup/bin
+export PATH="$bin:$pony:$PATH"
+
+for path in "$bin"/{codex,agy,claude} "$pony"/{ponyup,ponyc}; do
+  if [[ -e $path || -L $path ]] && [[ ! -f $path || ! -x $path ]]; then
+    echo "Expected an executable at $path" >&2
+    exit 1
+  fi
+done
+
+fetch() {
+  curl -fsSL --retry 3 --max-time 300 "$1" -o "$work/download"
+  echo "$2  $work/download" | "sha${3:-256}sum" --check
+}
+
+if [[ $mode == apply ]]; then
+  mkdir -p "$bin"
+  work=$(mktemp -d)
+  trap 'if [[ -f $work/download ]]; then rm -- "$work/download"; fi; rmdir "$work"' EXIT
+fi
+
+if [[ ! -x $bin/codex ]]; then
+  echo changed
+  if [[ $mode == apply ]]; then
+    fetch https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-x86_64-unknown-linux-musl.tar.gz \
+      ce7f935d57c42f85e579062da33705e99bd1f88dd174d2abd866db077e63d22c
+    tar xzf "$work/download" -C "$work" codex-x86_64-unknown-linux-musl
+    mv "$work/codex-x86_64-unknown-linux-musl" "$bin/codex"
+  fi
+fi
+
+if [[ ! -x $bin/agy ]]; then
+  echo changed
+  if [[ $mode == apply ]]; then
+    fetch https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.30-6546581994995712/linux-x64/cli_linux_x64.tar.gz \
+      de52a594377781005cf96e28736e15f9e198abec6c473a366ada3c96072798d37a6327c8af4e6297e9bada5f3a1419c686588d85d09ac59a38335525d99dc868 512
+    tar xzf "$work/download" -C "$work" antigravity
+    chmod 755 "$work/antigravity"
+    mv "$work/antigravity" "$bin/agy"
+  fi
+fi
+
+if [[ ! -x $bin/claude ]]; then
+  echo changed
+  if [[ $mode == apply ]]; then
+    fetch https://downloads.claude.ai/claude-code-releases/2.1.346/linux-x64/claude \
+      b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06
+    chmod 755 "$work/download"
+    mv "$work/download" "$bin/claude"
+  fi
+fi
+
+if [[ ! -x $pony/ponyup ]]; then
+  echo changed
+  if [[ $mode == apply ]]; then
+    fetch https://raw.githubusercontent.com/ponylang/ponyup/0.17.1/ponyup-init.sh \
+      b651f604bb4f4c1e17297955b437292aaab78b1d20d9e0655289e9257fd4f28b
+    sh "$work/download"
+  fi
+fi
+
+if [[ ! -x $pony/ponyc ]]; then
+  echo changed
+  if [[ $mode == apply ]]; then
+    ponyup default x86_64-unknown-linux-debian13
+    ponyup update ponyc nightly
+  fi
+fi
+
+if [[ $mode == apply ]]; then
+  codex --version
+  claude --version
+  agy --version
+  ponyc --version
+fi
