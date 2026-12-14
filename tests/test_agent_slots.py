@@ -135,6 +135,7 @@ class Provision(unittest.TestCase):
         p.chmod(0o755)
 
     def invoke(self, *args, ok=True, **env):
+        (self.home / "guest.pin").unlink(missing_ok=True)
         log = self.home / "log"
         log.write_text("")
         p = subprocess.run([SCRIPTS / "provision", *args], env=self.env | env,

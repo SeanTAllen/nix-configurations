@@ -8,7 +8,7 @@ NixOS configurations for my machines.
 - [pony-services](hosts/pony-services/zulip/README.md) — System76 Galago Pro (galp3), a headless machine that hosts Zulip and schedules nightly GitHub Actions runs.
 - [pony-warren](hosts/pony-warren/README.md) — System76 Meerkat (meer4), a headless Incus host for Pony development. Its guests can connect to the LAN and internet through the host. Guests using the default profile cannot communicate directly over the bridge. They use the host for DNS and DHCP.
 
-`agent-host-1` and `pony-warren` are alternative configurations for the same machine. Both use the default Incus profile. Before you switch roles, stop new guest requests and retire the existing guests. Check that `sudo env INCUS_REMOTE=local incus --force-local list --all-projects` shows no instances. Resolve any pending Tailscale registrations (`/var/lib/pony-warren/*.pending`) before you deactivate `pony-warren-registration-cleanup.timer`.
+`agent-host-1` and `pony-warren` are alternative configurations for the same machine. Both use the default Incus profile. [Retire Warren’s guests](hosts/pony-warren/README.md#retire-warrens-guests) before you apply the agent host configuration.
 
 [Provision a permanent Pony agent guest](scripts/agent-slots/README.md).
 
