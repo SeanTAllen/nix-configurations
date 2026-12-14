@@ -15,7 +15,7 @@
       ansible.builtin.assert:
         that:
           - ansible_play_hosts_all | length == 1
-          - inventory_hostname in ['agent-host-4a', 'agent-host-4b']
+          - inventory_hostname in ['agent-host-1a', 'agent-host-4a', 'agent-host-4b']
           - controller_dir is defined
 
     - name: Verify the guest before sending credentials

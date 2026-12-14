@@ -9,6 +9,8 @@ import unittest
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts/agent-slots"
+MEERKAT = "agent-host-1"
+SLOT = MEERKAT + "a"
 HOST = "agent-host-4"
 A, B = HOST + "a", HOST + "b"
 
@@ -37,7 +39,12 @@ class Provision(unittest.TestCase):
             f"{h} ssh-ed25519 {self.hostkey if h == HOST else self.key}\n" for h in
             [A, HOST, "github.com", "pony-macos-air", "pony-windows",
              "pony-rpi4-32", "pony-rpi4-64", "perf-tester"]))
-        self.fake("hostname", "echo agent-host-4")
+        pair = self.home / "meerkat"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", pair], check=True)
+        self.meerkat_key = pair.with_suffix(".pub").read_text().split()[1]
+        with self.known.open("a") as known:
+            known.write(f"{MEERKAT} ssh-ed25519 {self.meerkat_key}\n")
+        self.fake("hostname", 'echo "${PHYSICAL:-agent-host-4}"')
         self.fake("sudo", 'test -z "$DENY"; exec "$@"')
         self.fake("ssh", r"""
             printf 'Password: '
@@ -51,7 +58,10 @@ class Provision(unittest.TestCase):
             if [[ -n $DUP ]]; then printf 'SLOT_KEY %s\r\n' "$PIN"; fi
         """)
         self.fake("incus", r"""
-            echo "$1 $2" >> "$HOME/log"
+            echo "$4 $5" >> "$HOME/log"
+            test "$INCUS_REMOTE" = local
+            test "$1 $2 $3" = "--force-local --project default"
+            shift 3
             case "$1" in
               profile) test "$*" = "profile device list default"; echo "$PROFILE_DEVICE" ;;
               list)
@@ -61,10 +71,11 @@ class Provision(unittest.TestCase):
                   echo "${PROFILES:-default}"
                   exit
                 fi
-                echo agent-host-4a; if [[ -f $HOME/new ]]; then echo agent-host-4b; fi ;;
+                if [[ $(hostname) == agent-host-4 ]]; then echo agent-host-4a; fi
+                if [[ -f $HOME/new ]]; then cat "$HOME/new"; fi ;;
               launch)
-                test "$*" = "launch images:debian/13/cloud agent-host-4b -c security.privileged=false"
-                touch "$HOME/new" ;;
+                test "$*" = "launch images:debian/13/cloud ${LAUNCH:-agent-host-4b} -c security.privileged=false"
+                echo "$3" > "$HOME/new" ;;
               config)
                 if [[ $2 == get ]]; then
                   test "$4 $5" = "security.privileged --expanded"
@@ -124,6 +135,7 @@ class Provision(unittest.TestCase):
         p.chmod(0o755)
 
     def invoke(self, *args, ok=True, **env):
+        (self.home / "guest.pin").unlink(missing_ok=True)
         log = self.home / "log"
         log.write_text("")
         p = subprocess.run([SCRIPTS / "provision", *args], env=self.env | env,
@@ -133,9 +145,57 @@ class Provision(unittest.TestCase):
         return log.read_text()
 
     def test_single_configured_target(self):
-        for args in [(), ("*",), ("agent-host-4c",), (A, B), (HOST,), ("",)]:
+        for args in [(), ("*",), ("agent-host-1b",), ("agent-host-4c",), (A, B), (HOST,), ("",)]:
             with self.subTest(args=args):
                 self.assertEqual(self.invoke(*args, ok=False), "")
+        self.assertFalse((self.home / "options").exists())
+
+    def test_meerkat_enrollment_and_repeat(self):
+        self.env.update(PHYSICAL=MEERKAT, LAUNCH=SLOT, INCUS_REMOTE="other")
+        for mode in ("--guest", "--check"):
+            self.assertEqual(self.invoke(SLOT, mode, ok=False), "")
+        self.assertFalse((self.home / "options").exists())
+        first = self.invoke(SLOT)
+        self.assertIn("launch images:debian/13/cloud", first)
+        self.assertIn("sean@" + MEERKAT, (self.home / "options").read_text().splitlines())
+        self.assertEqual((self.home / "host.pin").read_text(),
+                         f"{MEERKAT} ssh-ed25519 {self.meerkat_key}\n")
+        self.assertIn(f"play {SLOT},", first)
+        pin = f"{SLOT} ssh-ed25519 {self.key}\n"
+        self.assertEqual((self.home / "guest.pin").read_text(), pin)
+        self.assertNotIn("launch", self.invoke(SLOT))
+        self.assertEqual(self.known.read_text().count(f"{SLOT} ssh-ed25519 "), 1)
+        (self.home / "options").unlink()
+        for mode in ("--guest", "--check"):
+            log = self.invoke(SLOT, mode)
+            self.assertIn(f"play {SLOT},", log)
+            self.assertEqual("--check" in log, mode == "--check")
+            self.assertEqual((self.home / "guest.pin").read_text(), pin)
+        self.assertFalse((self.home / "options").exists())
+        (self.home / "new").unlink()
+        missing = self.invoke(SLOT, ok=False)
+        self.assertNotIn("launch", missing)
+        self.assertNotIn("decrypt", missing)
+
+    def test_host_rejects_crossed_slots_before_incus(self):
+        for physical, slot in [(HOST, SLOT), (MEERKAT, A), (MEERKAT, B)]:
+            with self.subTest(physical=physical, slot=slot):
+                self.assertEqual(self.invoke(slot, PHYSICAL=physical, ok=False), "")
+                self.assertIn("sean@" + slot[:-1], (self.home / "options").read_text().splitlines())
+
+    def test_meerkat_refuses_second_slot_on_host(self):
+        result = subprocess.run(["bash", SCRIPTS / "host.sh", "agent-host-1b", "", "", ""],
+                                env=self.env | {"PHYSICAL": MEERKAT}, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"agent-host-1b", result.stderr)
+        self.assertIn(b"on agent-host-1", result.stderr)
+        self.assertFalse((self.home / "log").exists())
+
+    def test_missing_host_or_original_guest_pin(self):
+        self.known.write_text("".join(line for line in self.known.read_text().splitlines(True)
+                                     if not line.startswith((MEERKAT + " ", A + " "))))
+        for slot in (SLOT, A):
+            self.assertEqual(self.invoke(slot, ok=False), "")
         self.assertFalse((self.home / "options").exists())
 
     def test_resume_without_relaunch_and_pin_exact_slot(self):
@@ -943,6 +1003,9 @@ else:
         self.fake("systemd-detect-virt", "echo lxc")
         self.fake("systemctl", "exit 0")
         self.fake("incus", r"""
+            test "$INCUS_REMOTE" = local
+            test "$1 $2 $3" = "--force-local --project default"
+            shift 3
             case "$1" in
               list) if [[ $5 == P ]]; then test "$6" = "^agent-host-4a$"; echo default; else echo agent-host-4a; fi ;;
               profile) exit 0 ;;
@@ -1121,12 +1184,13 @@ PYTHON
         target.unlink()
         target.mkdir()
         masks = self.home / "mounts"
+        restart = "sudo env INCUS_REMOTE=local incus --force-local --project default restart " + B
         self.assertEqual(run("Running", ok=False, MISSING="1", BAD_MASK="1", UNIT_STATE="enabled"), [])
         self.assertEqual(run("Running", ok=False, MISSING="1", UNIT_STATE="enabled", FS="tmpfs",
-                             error="sudo incus restart " + B), [])
+                             error=restart), [])
         self.assertEqual(masks.read_text().splitlines(), ["mask"])
         self.assertEqual(run("Running", ok=False, MISSING="1", FS="tmpfs",
-                             error="sudo incus restart " + B), [])
+                             error=restart), [])
         for value in ("63:777", "64:1777"):
             self.assertEqual(run("Running", ok=False, MISSING="1", TMP_STAT=value,
                                  error="Expected /tmp"), [])

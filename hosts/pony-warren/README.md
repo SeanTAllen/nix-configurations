@@ -12,6 +12,14 @@ Warren is a System76 Meerkat (meer4) that hosts Incus guests for Pony developmen
 
 The lifecycle manager creates each guest on demand as an unprivileged container in the default Incus project. It reuses the existing container on subsequent requests. Changing an image alias affects the next container created for that slot. The default profile attaches each guest to the `incusbr0` bridge and stores its root filesystem in the host’s Btrfs pool.
 
+## Retire Warren's guests
+
+Stop new guest requests. Save any work you need before disposal. Disposal deletes the guest filesystem.
+
+1. Run `dispose-env SLOT GENERATION` through the `warren-env` SSH account for each guest. Use `sudo` to check that each slot record in `/var/lib/pony-warren/pony-warren-*.json` shows `phase` as `disposed`. If Tailscale removal fails after Incus deletes the guest, fix the error and repeat the command for that generation.
+2. Check that `sudo env INCUS_REMOTE=local incus --force-local list --all-projects` shows no instances.
+3. Resolve any pending Tailscale registrations (`/var/lib/pony-warren/*.pending`) before you switch roles. The agent host configuration omits `pony-warren-registration-cleanup.timer` and its credentials.
+
 ## Configuration files
 
 | Configuration | What it controls |

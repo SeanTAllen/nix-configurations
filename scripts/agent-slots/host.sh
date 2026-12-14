@@ -5,33 +5,40 @@ slot=$1
 expected=$2
 packages=$3
 admin=$4
-[[ $(hostname) == agent-host-4 && $slot =~ ^agent-host-4[ab]$ ]] || exit 1
+host=$(hostname)
+case "$host:$slot" in
+  agent-host-1:agent-host-1a|agent-host-4:agent-host-4[ab]) ;;
+  *) echo "Refusing to provision $slot on $host" >&2; exit 1 ;;
+esac
 
 # Only sudo needs the terminal. A background Incus read can stop the startup check.
 exec </dev/null
-inherited=$(incus profile device list default)
+# INCUS_REMOTE can redirect Incus even with --force-local.
+export INCUS_REMOTE=local
+incus=(incus --force-local --project default)
+inherited=$("${incus[@]}" profile device list default)
 if grep -Fxq kvm <<< "$inherited"; then
   echo "Refusing to override KVM from the default profile." >&2
   exit 1
 fi
-instances=$(incus list --format csv,noheader -c n)
+instances=$("${incus[@]}" list --format csv,noheader -c n)
 if ! grep -Fxq "$slot" <<< "$instances"; then
   if [[ -n $expected ]]; then
     echo "Refusing to recreate pinned slot $slot" >&2
     exit 1
   fi
-  incus launch images:debian/13/cloud "$slot" -c security.privileged=false
+  "${incus[@]}" launch images:debian/13/cloud "$slot" -c security.privileged=false
 fi
-privileged=$(incus config get "$slot" security.privileged --expanded)
+privileged=$("${incus[@]}" config get "$slot" security.privileged --expanded)
 [[ -z $privileged || $privileged == false ]] ||
   { echo "Expected an unprivileged guest on $slot" >&2; exit 1; }
 
 guest() {
-  incus exec "$slot" -T -- "$@"
+  "${incus[@]}" exec "$slot" -T -- "$@"
 }
 
 echo "Waiting for cloud-init on $slot"
-timeout --foreground --kill-after=10 300 incus exec "$slot" -T -- cloud-init status --wait
+timeout --foreground --kill-after=10 300 "${incus[@]}" exec "$slot" -T -- cloud-init status --wait
 # shellcheck disable=SC2016
 guest bash -e -o pipefail -c '
   . /etc/os-release
@@ -58,14 +65,14 @@ if [[ -n $expected && $expected != "$blob" ]]; then
   exit 1
 fi
 echo "Checking KVM access on $slot"
-[[ $(incus list --format csv,noheader -c P "^$slot$") == default ]] ||
+[[ $("${incus[@]}" list --format csv,noheader -c P "^$slot$") == default ]] ||
   { echo "Expected only the default profile on $slot" >&2; exit 1; }
-devices=$(incus config device list "$slot")
+devices=$("${incus[@]}" config device list "$slot")
 kvm=(source=/dev/kvm path=/dev/kvm uid=1000 mode=0600 required=false)
 attach=false
 if grep -Fxq kvm <<< "$devices"; then
   for setting in type=unix-char "${kvm[@]}"; do
-    value=$(incus config device get "$slot" kvm "${setting%%=*}")
+    value=$("${incus[@]}" config device get "$slot" kvm "${setting%%=*}")
     if [[ $value != "${setting#*=}" ]]; then
       echo "Unexpected KVM configuration on $slot. Expected $setting." >&2
       exit 1
@@ -82,7 +89,7 @@ fi
 echo "Checking packages and Tailscale on $slot"
 guest bash -c "$packages" bash "$slot"
 if [[ $attach == true ]]; then
-  incus config device add "$slot" kvm unix-char "${kvm[@]}"
+  "${incus[@]}" config device add "$slot" kvm unix-char "${kvm[@]}"
 fi
 
 probe=$(cat <<'CHECK_VM'

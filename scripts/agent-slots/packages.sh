@@ -8,7 +8,7 @@ if [[ $state != masked ]]; then
 fi
 fs=$(findmnt -n -o FSTYPE -T /tmp)
 if [[ $fs == tmpfs ]]; then
-  echo "Save any files you need from /tmp. On the host, run sudo incus restart $1. Repeat full provisioning from the workstation." >&2
+  echo "Save any files you need from /tmp. On the host, run sudo env INCUS_REMOTE=local incus --force-local --project default restart $1. Repeat full provisioning from the workstation." >&2
   exit 1
 fi
 root=$(stat -c %d /)

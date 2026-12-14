@@ -1,12 +1,21 @@
 # Provision a Pony agent guest
 
-Run `scripts/agent-slots/provision` on the Linux workstation that holds the admin SSH key. Choose one idle guest. The MS-A2 has 29 GiB of usable RAM. Each guest can use 24 GiB. Avoid running two large builds at once.
+Run `scripts/agent-slots/provision` on the Linux workstation that holds the admin SSH key. Choose one idle guest.
+
+| Host | Guest names |
+| --- | --- |
+| `agent-host-1` (Meerkat) | `agent-host-1a` |
+| `agent-host-4` (MS-A2) | `agent-host-4a`, `agent-host-4b` |
+
+Each guest can use 24 GiB. The MS-A2 has 29 GiB of usable RAM. Avoid running two large builds on it at once.
 
 ## Prepare the workstation
 
 Install Python 3, Ansible Core 2.21, OpenSSH and SOPS. The workstation needs a writable, memory-backed `/dev/shm`. Make sure its default SSH identity can log in as `sean` on the host. The launcher ignores SSH config files.
 
-Verify the ED25519 host keys in `~/.ssh/known_hosts` against trusted fingerprints. The launcher needs one entry per name for `agent-host-4`, `github.com`, `pony-macos-air`, `pony-windows`, `perf-tester`, `pony-rpi4-32` and `pony-rpi4-64`. Keep the verified entry for the existing `agent-host-4a` guest too.
+Verify the ED25519 host keys in `~/.ssh/known_hosts` against trusted fingerprints. All modes need one entry per name for `github.com`, `pony-macos-air`, `pony-windows`, `perf-tester`, `pony-rpi4-32` and `pony-rpi4-64`.
+
+Full provisioning also requires the selected host’s key. It can get the first guest key for `agent-host-1a` or `agent-host-4b` through that host. Keep each guest’s verified entry after enrollment. All modes require the guest key when you select `agent-host-4a`.
 
 Store two distinct ED25519 key pairs in `~/.config/pony-agents/keys` outside the checkout. Use SOPS binary input and JSON output for each private key. The workstation must be able to decrypt them with age. Both private keys must have empty passphrases.
 
@@ -37,7 +46,7 @@ scripts/agent-slots/provision agent-host-4b
 
 Enter the host sudo password. The launcher uses Incus to create a missing guest from `images:debian/13/cloud` and install Debian packages. On first login, open the Tailscale URL privately and approve `tag:pony-agent`. Keep Tailscale SSH off. The launcher checks the guest SSH host key through Incus and records it in the workstation's `known_hosts` before Ansible connects directly over the tailnet.
 
-Full provisioning masks Debian’s `tmp.mount` so builds use the guest disk for `/tmp`. If the guest still uses a RAM mount, the launcher stops. This can happen on the first run for a new or existing guest. Wait until the guest is idle. Save any files you need from `/tmp`. A restart discards the contents of the RAM mount. Run `sudo incus restart NAME` on the host. Repeat full provisioning from the workstation. The launcher checks that `/tmp` uses the guest root filesystem and has mode `1777`.
+Full provisioning masks Debian’s `tmp.mount` so builds use the guest disk for `/tmp`. If the guest still uses a RAM mount, the launcher stops. This can happen on the first run for a new or existing guest. Wait until the guest is idle. Save any files you need from `/tmp`. A restart discards the contents of the RAM mount. Run `sudo env INCUS_REMOTE=local incus --force-local --project default restart NAME` on the host. Repeat full provisioning from the workstation. The launcher checks that `/tmp` uses the guest root filesystem and has mode `1777`.
 
 Full provisioning gives the selected guest access to the host’s KVM device. The guest account `sean` (UID 1000) owns `/dev/kvm` with mode `0600`. The guest can boot without the device, but provisioning requires working KVM. Enable hardware virtualization on the host before you run the command.
 
@@ -47,7 +56,7 @@ Full provisioning installs Docker Engine, the Docker CLI and Buildx inside the u
 
 The Debian packages also provide `python` (Python 3), `venv`, ShellCheck, Valgrind, strace, lsof, `htop`, manual pages, GNU time, DNS tools, zip, tree and `fdfind`. Use Docker for project-specific tools. For a new default, update provisioning and repeat it for each guest.
 
-If a step fails, fix the reported problem and repeat the command. Start a stopped guest on the host with `sudo incus start NAME`. If the key changes, verify the new fingerprint through Incus before updating the workstation's entry. The launcher refuses to replace a missing guest that already has a trusted key.
+If a step fails, fix the reported problem and repeat the command. Start a stopped guest on the host with `sudo env INCUS_REMOTE=local incus --force-local --project default start NAME`. If the key changes, verify the new fingerprint through Incus before updating the workstation's entry. The launcher refuses to replace a missing guest that already has a trusted key.
 
 ## Working repositories
 
