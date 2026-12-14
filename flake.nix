@@ -37,6 +37,13 @@
         imports = [ home-manager.nixosModules.home-manager ./modules/home-manager.nix ];
       };
 
+      nixosConfigurations.agent-host-1 = nixpkgs.lib.nixosSystem {
+        modules = [
+          ./hosts/agent-host-1/configuration.nix
+          disko.nixosModules.disko
+        ];
+      };
+
       nixosConfigurations.agent-host-4 = nixpkgs.lib.nixosSystem {
         modules = [
           ./hosts/agent-host-4/configuration.nix

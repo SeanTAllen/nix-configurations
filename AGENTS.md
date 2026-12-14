@@ -11,6 +11,7 @@ When an integration test gains an input, check its entry in `.github/ci/integrat
 Run each evaluation below before proposing any change. They catch wrong option names and missing unfree entries without building anything. Flakes only see files git tracks, so `git add` a new file first or Nix reports it missing.
 
 ```
+nix eval --raw .#nixosConfigurations.agent-host-1.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.agent-host-4.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.specialisation.travel.configuration.system.build.toplevel.drvPath

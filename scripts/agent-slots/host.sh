@@ -5,7 +5,10 @@ slot=$1
 expected=$2
 packages=$3
 admin=$4
-[[ $(hostname) == agent-host-4 && $slot =~ ^agent-host-4[ab]$ ]] || exit 1
+case "$(hostname):$slot" in
+  agent-host-1:agent-host-1a|agent-host-4:agent-host-4[ab]) ;;
+  *) exit 1 ;;
+esac
 
 # Only sudo needs the terminal. A background Incus read can stop the startup check.
 exec </dev/null

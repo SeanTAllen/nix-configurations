@@ -6,6 +6,11 @@ from unittest import TestCase, main
 import yaml
 
 
+name = sys.argv.pop(1)
+bridge_address, disk_id = {
+    "agent-host-1": ("10.77.0.1/24", "0025385581b06af1"),
+    "agent-host-4": ("10.84.0.1/24", "0026b73843cd3a95"),
+}[name]
 host = json.load(sys.stdin)
 admin = Path("modules/agent-host/admin.pub").read_text().strip()
 preseed = host["preseed"]
@@ -13,6 +18,10 @@ profile = next(p for p in preseed["profiles"] if p["name"] == "default")
 
 
 class AgentHost(TestCase):
+    def test_machine(self):
+        self.assertEqual(host["hostName"], name)
+        self.assertEqual(host["device"], "/dev/disk/by-id/nvme-eui." + disk_id)
+
     def test_storage(self):
         root = profile["devices"]["root"]
         pool = next(p for p in preseed["storage_pools"] if p["name"] == root["pool"])
@@ -27,7 +36,7 @@ class AgentHost(TestCase):
         bridge = next(n for n in preseed["networks"] if n["name"] == nic["network"])
         self.assertEqual(bridge["name"], "incusbr0")
         self.assertEqual(bridge["type"], "bridge")
-        self.assertEqual(bridge["config"]["ipv4.address"], "10.84.0.1/24")
+        self.assertEqual(bridge["config"]["ipv4.address"], bridge_address)
         self.assertEqual(bridge["config"]["ipv4.nat"], "true")
         self.assertEqual(nic["security.port_isolation"], "true")
         self.assertEqual(profile["config"]["boot.autostart"], "true")

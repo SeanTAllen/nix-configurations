@@ -1,12 +1,19 @@
 # Provision a Pony agent guest
 
-Run `scripts/agent-slots/provision` on the Linux workstation that holds the admin SSH key. Choose one idle guest. The MS-A2 has 29 GiB of usable RAM. Each guest can use 24 GiB. Avoid running two large builds at once.
+Run `scripts/agent-slots/provision` on the Linux workstation that holds the admin SSH key. Choose one idle guest.
+
+| Host | Guest names |
+| --- | --- |
+| `agent-host-1` (Meerkat) | `agent-host-1a` |
+| `agent-host-4` (MS-A2) | `agent-host-4a`, `agent-host-4b` |
+
+Each guest can use 24 GiB. The MS-A2 has 29 GiB of usable RAM. Avoid running two large builds on it at once.
 
 ## Prepare the workstation
 
 Install Python 3, Ansible Core 2.21, OpenSSH and SOPS. The workstation needs a writable, memory-backed `/dev/shm`. Make sure its default SSH identity can log in as `sean` on the host. The launcher ignores SSH config files.
 
-Verify the ED25519 host keys in `~/.ssh/known_hosts` against trusted fingerprints. The launcher needs one entry per name for `agent-host-4`, `github.com`, `pony-macos-air`, `pony-windows`, `perf-tester`, `pony-rpi4-32` and `pony-rpi4-64`. Keep the verified entry for the existing `agent-host-4a` guest too.
+Verify the ED25519 host keys in `~/.ssh/known_hosts` against trusted fingerprints. The launcher needs one entry per name for the selected host, `github.com`, `pony-macos-air`, `pony-windows`, `perf-tester`, `pony-rpi4-32` and `pony-rpi4-64`. Keep the verified entries for existing guests. The launcher always requires a guest key for the original guest, `agent-host-4a`.
 
 Store two distinct ED25519 key pairs in `~/.config/pony-agents/keys` outside the checkout. Use SOPS binary input and JSON output for each private key. The workstation must be able to decrypt them with age. Both private keys must have empty passphrases.
 

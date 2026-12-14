@@ -36,24 +36,28 @@ jobs:
             nix eval --raw "$DOLLY.$attribute.drvPath"
             echo
           done
-      - name: Check agent-host-4
+      - name: Check agent hosts
         shell: bash
         run: |
-          host=.#nixosConfigurations.agent-host-4.config
-          nix eval --raw "$host.system.build.toplevel.drvPath"
-          nix eval --raw "$host.system.build.destroyFormatMount.drvPath"
-          keys=$(nix build --no-link --print-out-paths "$host.environment.etc.\"ssh/authorized_keys.d/sean\".source")
-          expected=$(ssh-keygen -lf modules/agent-host/admin.pub)
-          actual=$(ssh-keygen -lf "$keys")
-          test -n "$expected"
-          diff <(echo "$expected") <(echo "$actual")
-          nix eval --json "$host" --apply 'c: {
-            inherit (c.virtualisation.incus) preseed;
-            storageType = c.fileSystems."/var/lib/incus".fsType;
-          }' | nix shell --impure --expr '
-            let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.agent-host-4.pkgs;
-            in pkgs.python3.withPackages (ps: [ ps.pyyaml ])
-          ' -c python3 tests/test-agent-host.py
+          for name in agent-host-1 agent-host-4; do
+            host=.#nixosConfigurations.$name.config
+            nix eval --raw "$host.system.build.toplevel.drvPath"
+            nix eval --raw "$host.system.build.destroyFormatMount.drvPath"
+            keys=$(nix build --no-link --print-out-paths "$host.environment.etc.\"ssh/authorized_keys.d/sean\".source")
+            expected=$(ssh-keygen -lf modules/agent-host/admin.pub)
+            actual=$(ssh-keygen -lf "$keys")
+            test -n "$expected"
+            diff <(echo "$expected") <(echo "$actual")
+            nix eval --json "$host" --apply 'c: {
+              inherit (c.networking) hostName;
+              inherit (c.disko.devices.disk.main) device;
+              inherit (c.virtualisation.incus) preseed;
+              storageType = c.fileSystems."/var/lib/incus".fsType;
+            }' | nix shell --impure --expr '
+              let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.agent-host-4.pkgs;
+              in pkgs.python3.withPackages (ps: [ ps.pyyaml ])
+            ' -c python3 tests/test-agent-host.py "$name"
+          done
       - name: Evaluate pony-services
         run: |
           host=.#nixosConfigurations.pony-services.config
