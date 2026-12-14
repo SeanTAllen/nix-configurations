@@ -58,7 +58,10 @@ class Provision(unittest.TestCase):
             if [[ -n $DUP ]]; then printf 'SLOT_KEY %s\r\n' "$PIN"; fi
         """)
         self.fake("incus", r"""
-            echo "$1 $2" >> "$HOME/log"
+            echo "$4 $5" >> "$HOME/log"
+            test "$INCUS_REMOTE" = local
+            test "$1 $2 $3" = "--force-local --project default"
+            shift 3
             case "$1" in
               profile) test "$*" = "profile device list default"; echo "$PROFILE_DEVICE" ;;
               list)
@@ -147,7 +150,7 @@ class Provision(unittest.TestCase):
         self.assertFalse((self.home / "options").exists())
 
     def test_meerkat_enrollment_and_repeat(self):
-        self.env.update(PHYSICAL=MEERKAT, LAUNCH=SLOT)
+        self.env.update(PHYSICAL=MEERKAT, LAUNCH=SLOT, INCUS_REMOTE="other")
         for mode in ("--guest", "--check"):
             self.assertEqual(self.invoke(SLOT, mode, ok=False), "")
         self.assertFalse((self.home / "options").exists())
@@ -180,6 +183,8 @@ class Provision(unittest.TestCase):
         result = subprocess.run(["bash", SCRIPTS / "host.sh", "agent-host-1b", "", "", ""],
                                 env=self.env | {"PHYSICAL": MEERKAT}, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"agent-host-1b", result.stderr)
+        self.assertIn(b"on agent-host-1", result.stderr)
         self.assertFalse((self.home / "log").exists())
 
     def test_missing_host_or_original_guest_pin(self):
@@ -994,6 +999,9 @@ else:
         self.fake("systemd-detect-virt", "echo lxc")
         self.fake("systemctl", "exit 0")
         self.fake("incus", r"""
+            test "$INCUS_REMOTE" = local
+            test "$1 $2 $3" = "--force-local --project default"
+            shift 3
             case "$1" in
               list) if [[ $5 == P ]]; then test "$6" = "^agent-host-4a$"; echo default; else echo agent-host-4a; fi ;;
               profile) exit 0 ;;

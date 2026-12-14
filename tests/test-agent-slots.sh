@@ -18,13 +18,21 @@ for script in tools.sh git-config.sh; do
   echo 'exit 1' > "$dir/slot/$script"
 done
 echo 'echo rejected-guest >&2; exit 1' > "$dir/slot/verify.sh"
-for slot in agent-host-1a agent-host-4b; do
+for slot in agent-host-1a agent-host-4a agent-host-4b agent-host-1b; do
   if ansible-playbook -i "$slot," -c local "$dir/slot/site.yml" \
       -e "home=$dir/home controller_dir=$dir/inputs" > "$dir/rejected" 2>&1; then
     echo 'Accepted the wrong guest' >&2
     exit 1
   fi
-  grep -q 'rejected-guest' "$dir/rejected"
+  if [[ $slot == agent-host-1b ]]; then
+    grep -q 'inventory_hostname in' "$dir/rejected"
+    if grep -q 'rejected-guest' "$dir/rejected"; then
+      echo 'Reached guest verification for an unknown slot' >&2
+      exit 1
+    fi
+  else
+    grep -q 'rejected-guest' "$dir/rejected"
+  fi
   if grep -Eq 'Check the SSH directory|private-fixture|Install the two identities' "$dir/rejected"; then
     echo 'Reached credential setup before verifying the guest' >&2
     exit 1

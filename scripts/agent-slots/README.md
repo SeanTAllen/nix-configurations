@@ -13,7 +13,9 @@ Each guest can use 24 GiB. The MS-A2 has 29 GiB of usable RAM. Avoid running two
 
 Install Python 3, Ansible Core 2.21, OpenSSH and SOPS. The workstation needs a writable, memory-backed `/dev/shm`. Make sure its default SSH identity can log in as `sean` on the host. The launcher ignores SSH config files.
 
-Verify the ED25519 host keys in `~/.ssh/known_hosts` against trusted fingerprints. The launcher needs one entry per name for the selected host, `github.com`, `pony-macos-air`, `pony-windows`, `perf-tester`, `pony-rpi4-32` and `pony-rpi4-64`. Keep the verified entries for existing guests. The launcher always requires a guest key for the original guest, `agent-host-4a`.
+Verify the ED25519 host keys in `~/.ssh/known_hosts` against trusted fingerprints. All modes need one entry per name for `github.com`, `pony-macos-air`, `pony-windows`, `perf-tester`, `pony-rpi4-32` and `pony-rpi4-64`.
+
+Full provisioning also requires the selected host’s key. It can get the first guest key for `agent-host-1a` or `agent-host-4b` through that host. Keep each guest’s verified entry after enrollment. All modes require the guest key when you select `agent-host-4a`.
 
 Store two distinct ED25519 key pairs in `~/.config/pony-agents/keys` outside the checkout. Use SOPS binary input and JSON output for each private key. The workstation must be able to decrypt them with age. Both private keys must have empty passphrases.
 
