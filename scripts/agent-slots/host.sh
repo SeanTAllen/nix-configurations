@@ -13,7 +13,7 @@ esac
 
 # Only sudo needs the terminal. A background Incus read can stop the startup check.
 exec </dev/null
-# An Incus remote can override the SSH destination.
+# INCUS_REMOTE can redirect Incus even with --force-local.
 export INCUS_REMOTE=local
 incus=(incus --force-local --project default)
 inherited=$("${incus[@]}" profile device list default)

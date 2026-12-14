@@ -160,13 +160,16 @@ class Provision(unittest.TestCase):
         self.assertEqual((self.home / "host.pin").read_text(),
                          f"{MEERKAT} ssh-ed25519 {self.meerkat_key}\n")
         self.assertIn(f"play {SLOT},", first)
+        pin = f"{SLOT} ssh-ed25519 {self.key}\n"
+        self.assertEqual((self.home / "guest.pin").read_text(), pin)
         self.assertNotIn("launch", self.invoke(SLOT))
         self.assertEqual(self.known.read_text().count(f"{SLOT} ssh-ed25519 "), 1)
         (self.home / "options").unlink()
         for mode in ("--guest", "--check"):
-            self.assertIn(f"play {SLOT},", self.invoke(SLOT, mode))
-            self.assertEqual((self.home / "guest.pin").read_text(),
-                             f"{SLOT} ssh-ed25519 {self.key}\n")
+            log = self.invoke(SLOT, mode)
+            self.assertIn(f"play {SLOT},", log)
+            self.assertEqual("--check" in log, mode == "--check")
+            self.assertEqual((self.home / "guest.pin").read_text(), pin)
         self.assertFalse((self.home / "options").exists())
         (self.home / "new").unlink()
         missing = self.invoke(SLOT, ok=False)
@@ -1180,12 +1183,13 @@ PYTHON
         target.unlink()
         target.mkdir()
         masks = self.home / "mounts"
+        restart = "sudo env INCUS_REMOTE=local incus --force-local --project default restart " + B
         self.assertEqual(run("Running", ok=False, MISSING="1", BAD_MASK="1", UNIT_STATE="enabled"), [])
         self.assertEqual(run("Running", ok=False, MISSING="1", UNIT_STATE="enabled", FS="tmpfs",
-                             error="sudo incus restart " + B), [])
+                             error=restart), [])
         self.assertEqual(masks.read_text().splitlines(), ["mask"])
         self.assertEqual(run("Running", ok=False, MISSING="1", FS="tmpfs",
-                             error="sudo incus restart " + B), [])
+                             error=restart), [])
         for value in ("63:777", "64:1777"):
             self.assertEqual(run("Running", ok=False, MISSING="1", TMP_STAT=value,
                                  error="Expected /tmp"), [])
