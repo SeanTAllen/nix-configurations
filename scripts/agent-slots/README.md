@@ -5,9 +5,10 @@ Run `scripts/agent-slots/provision` on the Linux workstation that holds the admi
 | Host | Guest names |
 | --- | --- |
 | `agent-host-1` (Meerkat) | `agent-host-1a` |
+| `agent-host-2` (ThinkPad X1 Extreme) | `agent-host-2a`, `agent-host-2b` |
 | `agent-host-4` (MS-A2) | `agent-host-4a`, `agent-host-4b` |
 
-Each guest can use 24 GiB. The MS-A2 has 29 GiB of usable RAM. Avoid running two large builds on it at once.
+Each guest can use 24 GiB. The ThinkPad has 30 GiB of usable RAM and the MS-A2 has 29 GiB. Avoid running two large builds on the same host at once.
 
 ## Prepare the workstation
 
@@ -15,7 +16,7 @@ Install Python 3, Ansible Core 2.21, OpenSSH and SOPS. The workstation needs a w
 
 Verify the ED25519 host keys in `~/.ssh/known_hosts` against trusted fingerprints. All modes need one entry per name for `github.com`, `pony-macos-air`, `pony-windows`, `perf-tester`, `pony-rpi4-32` and `pony-rpi4-64`.
 
-Full provisioning also requires the selected host’s key. It can get the first guest key for `agent-host-1a` or `agent-host-4b` through that host. Keep each guest’s verified entry after enrollment. All modes require the guest key when you select `agent-host-4a`.
+Full provisioning also requires the selected host’s key. It can get the first guest key for `agent-host-1a`, `agent-host-2a`, `agent-host-2b` or `agent-host-4b` through that host. Keep each guest’s verified entry after enrollment. All modes require the guest key when you select `agent-host-4a`.
 
 Store two distinct ED25519 key pairs in `~/.config/pony-agents/keys` outside the checkout. Use SOPS binary input and JSON output for each private key. The workstation must be able to decrypt them with age. Both private keys must have empty passphrases.
 

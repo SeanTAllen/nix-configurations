@@ -14,6 +14,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 HOSTS = {
     "agent-host-1a": "agent-host-1",
+    "agent-host-2a": "agent-host-2",
+    "agent-host-2b": "agent-host-2",
     "agent-host-4a": "agent-host-4",
     "agent-host-4b": "agent-host-4",
 }

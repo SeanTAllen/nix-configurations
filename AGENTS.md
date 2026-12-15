@@ -12,6 +12,7 @@ Run each evaluation below before proposing any change. They catch wrong option n
 
 ```
 nix eval --raw .#nixosConfigurations.agent-host-1.config.system.build.toplevel.drvPath
+nix eval --raw .#nixosConfigurations.agent-host-2.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.agent-host-4.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.specialisation.travel.configuration.system.build.toplevel.drvPath

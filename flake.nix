@@ -44,6 +44,13 @@
         ];
       };
 
+      nixosConfigurations.agent-host-2 = nixpkgs.lib.nixosSystem {
+        modules = [
+          ./hosts/agent-host-2/configuration.nix
+          disko.nixosModules.disko
+        ];
+      };
+
       nixosConfigurations.agent-host-4 = nixpkgs.lib.nixosSystem {
         modules = [
           ./hosts/agent-host-4/configuration.nix

@@ -39,7 +39,7 @@ jobs:
       - name: Check agent hosts
         shell: bash
         run: |
-          for name in agent-host-1 agent-host-4; do
+          for name in agent-host-1 agent-host-2 agent-host-4; do
             host=.#nixosConfigurations.$name.config
             nix eval --raw "$host.system.build.toplevel.drvPath"
             nix eval --raw "$host.system.build.destroyFormatMount.drvPath"
@@ -53,6 +53,18 @@ jobs:
               inherit (c.disko.devices.disk.main) device;
               inherit (c.virtualisation.incus) preseed;
               storageType = c.fileSystems."/var/lib/incus".fsType;
+              firmware = c.hardware.enableRedistributableFirmware;
+              networkManager = c.networking.networkmanager.enable;
+              inherit (c.boot) kernelModules;
+              lid = c.services.logind.settings.Login;
+              battery = if c.systemd.services ? battery-thresholds then
+                let service = c.systemd.services.battery-thresholds;
+                in {
+                  inherit (service) wantedBy after script;
+                  restart = service.serviceConfig.Restart;
+                  directory = service.serviceConfig.WorkingDirectory;
+                }
+              else null;
             }' | nix shell --impure --expr '
               let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.agent-host-4.pkgs;
               in pkgs.python3.withPackages (ps: [ ps.pyyaml ])
