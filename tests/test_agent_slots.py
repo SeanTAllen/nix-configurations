@@ -11,6 +11,7 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts/agent-slots"
 MEERKAT = "agent-host-1"
 SLOT = MEERKAT + "a"
+X1 = "agent-host-2"
 HOST = "agent-host-4"
 A, B = HOST + "a", HOST + "b"
 
@@ -39,11 +40,13 @@ class Provision(unittest.TestCase):
             f"{h} ssh-ed25519 {self.hostkey if h == HOST else self.key}\n" for h in
             [A, HOST, "github.com", "pony-macos-air", "pony-windows",
              "pony-rpi4-32", "pony-rpi4-64", "perf-tester"]))
-        pair = self.home / "meerkat"
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", pair], check=True)
-        self.meerkat_key = pair.with_suffix(".pub").read_text().split()[1]
-        with self.known.open("a") as known:
-            known.write(f"{MEERKAT} ssh-ed25519 {self.meerkat_key}\n")
+        self.host_keys = {}
+        for host in (MEERKAT, X1):
+            pair = self.home / host
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", pair], check=True)
+            self.host_keys[host] = pair.with_suffix(".pub").read_text().split()[1]
+            with self.known.open("a") as known:
+                known.write(f"{host} ssh-ed25519 {self.host_keys[host]}\n")
         self.fake("hostname", 'echo "${PHYSICAL:-agent-host-4}"')
         self.fake("sudo", 'test -z "$DENY"; exec "$@"')
         self.fake("ssh", r"""
@@ -145,56 +148,72 @@ class Provision(unittest.TestCase):
         return log.read_text()
 
     def test_single_configured_target(self):
-        for args in [(), ("*",), ("agent-host-1b",), ("agent-host-4c",), (A, B), (HOST,), ("",)]:
+        for args in [(), ("*",), ("agent-host-1b",), ("agent-host-2c",),
+                     ("agent-host-4c",), (A, B), (HOST,), ("",)]:
             with self.subTest(args=args):
                 self.assertEqual(self.invoke(*args, ok=False), "")
         self.assertFalse((self.home / "options").exists())
 
     def test_meerkat_enrollment_and_repeat(self):
-        self.env.update(PHYSICAL=MEERKAT, LAUNCH=SLOT, INCUS_REMOTE="other")
+        self.check_enrollment(MEERKAT, SLOT)
+
+    def test_x1_first_slot_enrollment_and_repeat(self):
+        self.check_enrollment(X1, X1 + "a")
+
+    def test_x1_second_slot_enrollment_and_repeat(self):
+        self.check_enrollment(X1, X1 + "b")
+
+    def check_enrollment(self, host, slot):
+        self.env.update(PHYSICAL=host, LAUNCH=slot, INCUS_REMOTE="other")
         for mode in ("--guest", "--check"):
-            self.assertEqual(self.invoke(SLOT, mode, ok=False), "")
+            self.assertEqual(self.invoke(slot, mode, ok=False), "")
         self.assertFalse((self.home / "options").exists())
-        first = self.invoke(SLOT)
+        first = self.invoke(slot)
         self.assertIn("launch images:debian/13/cloud", first)
-        self.assertIn("sean@" + MEERKAT, (self.home / "options").read_text().splitlines())
+        self.assertIn("sean@" + host, (self.home / "options").read_text().splitlines())
         self.assertEqual((self.home / "host.pin").read_text(),
-                         f"{MEERKAT} ssh-ed25519 {self.meerkat_key}\n")
-        self.assertIn(f"play {SLOT},", first)
-        pin = f"{SLOT} ssh-ed25519 {self.key}\n"
+                         f"{host} ssh-ed25519 {self.host_keys[host]}\n")
+        self.assertIn(f"play {slot},", first)
+        pin = f"{slot} ssh-ed25519 {self.key}\n"
         self.assertEqual((self.home / "guest.pin").read_text(), pin)
-        self.assertNotIn("launch", self.invoke(SLOT))
-        self.assertEqual(self.known.read_text().count(f"{SLOT} ssh-ed25519 "), 1)
+        self.assertNotIn("launch", self.invoke(slot))
+        self.assertEqual(self.known.read_text().count(f"{slot} ssh-ed25519 "), 1)
         (self.home / "options").unlink()
         for mode in ("--guest", "--check"):
-            log = self.invoke(SLOT, mode)
-            self.assertIn(f"play {SLOT},", log)
+            log = self.invoke(slot, mode)
+            self.assertIn(f"play {slot},", log)
             self.assertEqual("--check" in log, mode == "--check")
             self.assertEqual((self.home / "guest.pin").read_text(), pin)
         self.assertFalse((self.home / "options").exists())
         (self.home / "new").unlink()
-        missing = self.invoke(SLOT, ok=False)
+        missing = self.invoke(slot, ok=False)
         self.assertNotIn("launch", missing)
         self.assertNotIn("decrypt", missing)
 
     def test_host_rejects_crossed_slots_before_incus(self):
-        for physical, slot in [(HOST, SLOT), (MEERKAT, A), (MEERKAT, B)]:
-            with self.subTest(physical=physical, slot=slot):
-                self.assertEqual(self.invoke(slot, PHYSICAL=physical, ok=False), "")
-                self.assertIn("sean@" + slot[:-1], (self.home / "options").read_text().splitlines())
+        for physical in (MEERKAT, X1, HOST):
+            for slot in (SLOT, X1 + "a", X1 + "b", A, B):
+                if physical == slot[:-1]:
+                    continue
+                with self.subTest(physical=physical, slot=slot):
+                    self.assertEqual(self.invoke(slot, PHYSICAL=physical, ok=False), "")
+                    self.assertIn("sean@" + slot[:-1],
+                                  (self.home / "options").read_text().splitlines())
 
-    def test_meerkat_refuses_second_slot_on_host(self):
-        result = subprocess.run(["bash", SCRIPTS / "host.sh", "agent-host-1b", "", "", ""],
-                                env=self.env | {"PHYSICAL": MEERKAT}, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(b"agent-host-1b", result.stderr)
-        self.assertIn(b"on agent-host-1", result.stderr)
-        self.assertFalse((self.home / "log").exists())
+    def test_host_refuses_extra_slots(self):
+        for host, slot in [(MEERKAT, "agent-host-1b"), (X1, "agent-host-2c")]:
+            with self.subTest(slot=slot):
+                result = subprocess.run(["bash", SCRIPTS / "host.sh", slot, "", "", ""],
+                                        env=self.env | {"PHYSICAL": host}, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(slot.encode(), result.stderr)
+                self.assertIn(f"on {host}".encode(), result.stderr)
+                self.assertFalse((self.home / "log").exists())
 
     def test_missing_host_or_original_guest_pin(self):
         self.known.write_text("".join(line for line in self.known.read_text().splitlines(True)
-                                     if not line.startswith((MEERKAT + " ", A + " "))))
-        for slot in (SLOT, A):
+                                     if not line.startswith((MEERKAT + " ", X1 + " ", A + " "))))
+        for slot in (SLOT, X1 + "a", X1 + "b", A):
             self.assertEqual(self.invoke(slot, ok=False), "")
         self.assertFalse((self.home / "options").exists())
 

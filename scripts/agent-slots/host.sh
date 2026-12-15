@@ -7,7 +7,7 @@ packages=$3
 admin=$4
 host=$(hostname)
 case "$host:$slot" in
-  agent-host-1:agent-host-1a|agent-host-4:agent-host-4[ab]) ;;
+  agent-host-1:agent-host-1a|agent-host-2:agent-host-2[ab]|agent-host-4:agent-host-4[ab]) ;;
   *) echo "Refusing to provision $slot on $host" >&2; exit 1 ;;
 esac
 
