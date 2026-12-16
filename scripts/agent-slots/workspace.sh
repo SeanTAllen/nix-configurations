@@ -104,6 +104,7 @@ clone_checkout() (
   trap - EXIT
 )
 
+checkouts=()
 for source in "${sources[@]}"; do
   owner=${source%/*}
   path=$HOME/code/${owner,,}/${source#*/}
@@ -118,4 +119,21 @@ for source in "${sources[@]}"; do
     echo changed
     if [[ $mode == apply ]]; then clone_checkout "$path" "$url"; fi
   fi
+  checkouts+=("$path")
 done
+
+if [[ ! -x /usr/bin/zoxide ]]; then exit 0; fi
+
+# Adding the same paths on every run would change the user's rankings.
+seeded=$HOME/.local/share/agent-sync/zoxide-seeded
+if [[ -L $seeded || ( -e $seeded && ! -f $seeded ) ]]; then
+  echo "Expected a regular file at $seeded." >&2
+  exit 1
+fi
+if [[ ! -e $seeded ]]; then
+  echo changed
+  if [[ $mode == apply ]]; then
+    /usr/bin/zoxide add -- "${checkouts[@]}"
+    (set -C; : > "$seeded")
+  fi
+fi

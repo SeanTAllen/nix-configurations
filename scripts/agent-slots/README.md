@@ -65,6 +65,16 @@ Full provisioning and `--guest` create `~/tmp` and clone missing repositories fr
 
 The workspace step keeps existing branches and local changes. It never pulls updates. It stops if a path is a symbolic link or an existing checkout lacks a commit or has a different origin. Check the reported path before you retry. With `--check`, the workspace task reports a change if a directory or checkout is missing. It does not contact GitHub.
 
+## Jump to a repository
+
+Run full provisioning on each existing guest to install `bash-completion`, `zoxide` and `fzf`. The `--guest` option skips Debian packages. Open a new interactive Bash terminal on the guest.
+
+- Use `z ponyc` to jump to `~/code/ponylang/ponyc`.
+- Use `zi pony` to choose from matching directories with `fzf`.
+- With `cd ~/code/ponylang/pony`, press Tab once to list the matches. Bash lists ambiguous matches on the first Tab for other commands too.
+
+The workspace step adds the working copies to zoxide once, so you can jump to a repository before your first visit. Later runs leave your rankings alone. Bash keeps its built-in `cd`. Provisioning adds no global `fzf` key bindings. Bash skips the shortcuts in noninteractive shells and `bash -c` commands.
+
 ## Check or configure an enrolled guest
 
 To preview user configuration on an enrolled guest, then apply it, run these commands separately.
