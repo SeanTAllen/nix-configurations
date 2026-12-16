@@ -443,8 +443,14 @@ class Provision(unittest.TestCase):
             return subprocess.check_output(["git", "-C", path, *args],
                                            env=env, text=True).strip()
 
+        script = self.home / "workspace.sh"
+        script.write_text((SCRIPTS / "workspace.sh").read_text().replace(
+            "/usr/bin/zoxide", str(self.home / "zoxide")))
+        marker = self.home / ".local/share/agent-sync/zoxide-seeded"
+        marker.parent.mkdir(parents=True)
+
         def workspace(mode, ok=True):
-            result = subprocess.run(["bash", SCRIPTS / "workspace.sh", mode], cwd=self.home,
+            result = subprocess.run(["bash", script, mode], cwd=self.home,
                                     env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode == 0, ok, result.stderr)
             return result.stdout.splitlines() if ok else result.stderr
@@ -501,6 +507,35 @@ class Provision(unittest.TestCase):
                 self.assertEqual(git(repo, "remote", "get-url", "origin"),
                                  f"git@github.com:{org}/{repo.name}.git")
                 self.assertEqual((repo / "example").read_text(), "initial")
+        self.assertEqual(workspace("check"), [])
+        self.fake("zoxide", 'echo "seed failed" >&2; exit 1')
+        target = compiler / "absent"
+        marker.symlink_to(target)
+        for mode in ("check", "apply"):
+            self.assertIn(str(marker), workspace(mode, ok=False))
+            self.assertFalse(target.exists())
+        marker.unlink()
+        marker.mkdir()
+        for mode in ("check", "apply"):
+            self.assertIn(str(marker), workspace(mode, ok=False))
+        marker.rmdir()
+        self.assertEqual(workspace("check"), ["changed"])
+        self.assertIn("seed failed", workspace("apply", ok=False))
+        self.assertEqual(workspace("check"), ["changed"])
+        self.fake("zoxide", """
+            [[ $1 == add && $2 == -- ]]
+            shift 2
+            printf '%s\\n' "$@" >> "$HOME/seed"
+        """)
+        expected = [str(p) for p in (*pony.iterdir(), *personal.iterdir())]
+        (pony / "unmanaged").mkdir()
+        compiler.rename(self.home / "old-compiler")
+        self.assertEqual(workspace("apply"), ["changed", "changed"])
+        self.assertTrue(compiler.is_dir())
+        seed = self.home / "seed"
+        self.assertCountEqual(seed.read_text().splitlines(), expected)
+        self.assertTrue(marker.is_file())
+        seed.unlink()
         self.assertEqual(git(compiler, "branch", "--show-current"), "trunk")
         git(compiler, "switch", "-qc", "work")
         (compiler / "example").write_text("edited")
@@ -510,6 +545,7 @@ class Provision(unittest.TestCase):
         for mode in ("check", "apply"):
             self.assertEqual(workspace(mode), [])
         self.assertFalse(requests.exists())
+        self.assertFalse(seed.exists())
         skills = pony / "llm-skills"
         saved = self.home / "saved"
         metadata = skills / ".git"
@@ -1231,7 +1267,7 @@ PYTHON
                      "procps", "iproute2", "openssh-client", "docker.io", "docker-cli",
                      "docker-buildx", "python-is-python3", "python3-venv", "shellcheck",
                      "valgrind", "strace", "lsof", "htop", "man-db", "manpages", "time",
-                     "bind9-dnsutils", "zip", "tree", "fd-find"):
+                     "bind9-dnsutils", "zip", "tree", "fd-find", "bash-completion", "zoxide", "fzf"):
             self.assertIn(tool, (self.home / "packages").read_text().split())
         for service in ("tailscaled", "docker"):
             self.assertEqual(run("Running", ok=False, BAD_STATE=service, GROUP_LIST=""), [])

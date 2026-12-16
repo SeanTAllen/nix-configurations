@@ -55,19 +55,52 @@ cat > "$dir/slot/workspace.sh" <<'BASH'
 echo "$1" > "$HOME/workspace-mode"
 if [[ ! -e $HOME/ready ]]; then echo changed; fi
 BASH
+echo 'keep=existing' > "$HOME/.bashrc"
+sed -i "s|/usr/bin/zoxide|$dir/zoxide|g" "$dir/slot/site.yml"
 workspace_play() {
   ansible-playbook -i agent-host-4b, -c local "$dir/slot/site.yml" \
+    -e "home=$HOME" \
     --start-at-task 'Create the guest workspace' "$@" > "$dir/workspace.log"
 }
 workspace_play --check
 test "$(cat "$HOME/workspace-mode")" = check
-grep -q 'changed=1 ' "$dir/workspace.log"
+grep -q 'changed=2 ' "$dir/workspace.log"
+test "$(cat "$HOME/.bashrc")" = keep=existing
 workspace_play
 test "$(cat "$HOME/workspace-mode")" = apply
-grep -q 'changed=1 ' "$dir/workspace.log"
+grep -q 'changed=2 ' "$dir/workspace.log"
 touch "$HOME/ready"
 workspace_play
 grep -q 'changed=0 ' "$dir/workspace.log"
+
+terminal() {
+  SHELL=$(command -v bash) TERM=xterm-256color INPUTRC=/dev/null \
+    script -qec "$1" /dev/null
+}
+terminal 'bash -i' <<'BASH'
+[[ $keep == existing && -z $(type -t z) ]] && bind -v | grep -qx 'set show-all-if-ambiguous on'
+exit $?
+BASH
+cat > "$dir/zoxide" <<'BASH'
+#!/usr/bin/env bash
+[[ $* == 'init bash' ]] || exit 1
+echo 'z() { :; }; zi() { :; }'
+BASH
+chmod +x "$dir/zoxide"
+terminal 'bash -i' <<'BASH'
+[[ $(type -t z) == function && $(type -t zi) == function && $(type -t cd) == builtin ]]
+exit $?
+BASH
+cat > "$HOME/check" <<'BASH'
+[[ $keep == existing ]] && ! declare -F z && ! declare -F zi
+exit $?
+BASH
+terminal 'bash -ic "source ~/check"' </dev/null
+terminal 'bash -i < ~/check' </dev/null
+terminal 'bash -i > /dev/null' < "$HOME/check"
+printf 'source ~/.bashrc\nsource ~/check\n' > "$HOME/noninteractive"
+terminal 'bash ~/noninteractive' </dev/null
+bash -c 'source ~/.bashrc; source ~/check'
 
 cat > "$dir/config.yml" <<YAML
 - hosts: localhost

@@ -71,3 +71,15 @@
       register: workspace
       changed_when: "'changed' in workspace.stdout_lines"
       timeout: 1800
+
+    - name: Enable directory shortcuts in interactive Bash terminals
+      ansible.builtin.blockinfile:
+        path: "{{ home }}/.bashrc"
+        marker: "# {mark} Ansible guest navigation"
+        block: |
+          if [[ $- == *i* && $- != *c* && -t 0 && -t 1 ]]; then
+            bind 'set show-all-if-ambiguous on'
+            if [[ -x /usr/bin/zoxide ]]; then
+              eval "$(/usr/bin/zoxide init bash)"
+            fi
+          fi

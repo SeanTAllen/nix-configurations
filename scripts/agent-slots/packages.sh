@@ -52,7 +52,8 @@ install_missing tailscale build-essential clang cmake git libclang-rt-dev lldb \
   file unzip ripgrep rsync ninja-build pkg-config openssh-client iproute2 procps \
   qemu-system-x86 qemu-utils expect genisoimage cloud-image-utils libarchive-tools \
   bzip2 netpbm docker.io docker-cli docker-buildx python-is-python3 python3-venv \
-  shellcheck valgrind strace lsof htop man-db manpages time bind9-dnsutils zip tree fd-find
+  shellcheck valgrind strace lsof htop man-db manpages time bind9-dnsutils zip tree fd-find \
+  bash-completion zoxide fzf
 
 ensure_service() {
   local service=$1 unit_state
