@@ -1478,7 +1478,12 @@ class SkillUpdate(unittest.TestCase):
             origin = self.home / (source + ".git")
             origin.mkdir(parents=True)
             self.git(origin, "init", "-b", "main")
-            self.commit(origin, "raise SystemExit(1)")
+            self.commit(origin, """
+import sys
+assert "--dry-run" in sys.argv
+print("DRY RUN (no changes will be made)")
+print("  up to date: x")
+""")
             repo = self.base / Path(source).name
             self.git(self.base, "clone", str(origin), repo.name)
             self.git(repo, "remote", "set-url", "origin", f"https://github.com/{source}.git")
@@ -1507,7 +1512,8 @@ if "--dry-run" in sys.argv:
     elif os.environ.get("SKIP") == repo:
         print("  skip (existing path): edited")
     else:
-        print("  up to date: x" if done.exists() else "  copy: x")
+        phase = "verify" if (Path.home() / "agent-skills.installed").exists() else "install"
+        print("  up to date: x" if done.exists() else f"  copy: {repo}/{phase}")
 else:
     assert sys.argv[1:] == args
     if os.environ.get("FAIL") == repo:
@@ -1670,3 +1676,199 @@ else:
         self.update()
         self.assertEqual(self.log.read_text().splitlines(),
                          ["llm-skills", "agent-skills", "llm-skills"])
+
+    def listener_fixture(self):
+        import hashlib
+        import tarfile
+
+        self.root = self.base.parent / "zulip-mention-listener"
+        self.current = self.root / "current"
+        self.target = self.root / "0.3.1"
+        (self.root / "0.3.0").mkdir(parents=True)
+        self.current.symlink_to("0.3.0")
+        release = self.home / "release"
+        binary = release / "bin/zulip-mention-listener"
+        binary.parent.mkdir(parents=True)
+        binary.write_text("""#!/usr/bin/env bash
+test "$1" = --help || exit 2
+if [[ "$0" == */current/* ]]; then
+    if [[ $SIGNAL ]]; then kill -s "$SIGNAL" "$PPID"; fi
+    if [[ $FAIL_ACTIVE ]]; then exit 1; fi
+fi
+""")
+        binary.chmod(0o755)
+        archive = self.home / "archive"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(release, arcname=self.root.name)
+        guest = self.scripts / "listener.py"
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        guest.write_text(guest.read_text().replace(
+            "a11d0dd9775a1e3b6e4beb818cd53d9430675287c8c78117ab9d234ea7a35104", digest))
+        for name, script in {
+            "ps": """
+                [[ "$*" == "-u $(id -u) -o comm=" ]] || exit 2
+                if [[ $PS_EMPTY ]]; then exit 0; fi
+                echo bash
+                echo bash >> "$HOME/calls"
+                if [[ $PS_FAIL ]]; then exit 1; fi
+                if [[ $(wc -l < "$HOME/calls") == "${AT:-1}" ]]; then
+                    echo "${CLIENT:-bash}"
+                else
+                    echo bash
+                fi
+            """,
+            "curl": """
+                [[ "${!#}" == https://github.com/SeanTAllen/zulip-mention-listener/releases/download/0.3.1/zulip-mention-listener-0.3.1-linux-x64-musl.tar.gz ]]
+                cp "$HOME/archive" "${@: -2:1}"
+            """,
+        }.items():
+            tool = self.home / name
+            tool.write_text("#!/usr/bin/env bash\nset -e\n" + script)
+            tool.chmod(0o755)
+        origin = self.home / "SeanTAllen/agent-skills.git"
+        skills = self.scripts / "skills.sh"
+        self.minimum = self.git(origin, "rev-parse", "HEAD")
+        skills.write_text(skills.read_text().replace(
+            "706dd6801ff78b8c8f2e98a778b419691a50de27", self.minimum))
+
+    def rollout(self, ok=True, target=A, **env):
+        (self.home / "calls").write_text("")
+        result = subprocess.run(
+            [self.scripts / "update-skills", "--with-listener", target],
+            env=self.env | env, text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def test_listener_upgrade_and_repeat(self):
+        self.listener_fixture()
+        self.assertIn(f"{A} updated", self.rollout())
+        self.assertEqual(os.readlink(self.current), "0.3.1")
+        self.assertTrue((self.root / "0.3.0").is_dir())
+        link = self.current.lstat()
+        self.assertIn(f"{A} already current", self.rollout())
+        self.assertEqual(self.current.lstat().st_ctime_ns, link.st_ctime_ns)
+        self.assertEqual(self.log.read_text().splitlines(), ["llm-skills", "agent-skills"])
+        self.rollout(False, FAIL_ACTIVE="1")
+        self.assertEqual(self.current.lstat().st_ctime_ns, link.st_ctime_ns)
+        mode = self.target.stat().st_mode
+        self.target.chmod(mode ^ 0o010)
+        self.assertIn("differ", self.rollout(False))
+        self.target.chmod(mode)
+        binary = self.target / "bin/zulip-mention-listener"
+        binary.chmod(0o644)
+        self.assertIn("differ", self.rollout(False))
+        binary.chmod(0o755)
+        binary.write_text("edited")
+        self.assertIn("differ", self.rollout(False))
+        self.assertEqual(binary.read_text(), "edited")
+
+    def test_listener_requires_idle_verified_guest(self):
+        self.listener_fixture()
+        self.rollout(False, FAIL_VERIFY="1")
+        self.assertFalse((self.home / "calls").read_text())
+        self.assertNotIn("deferred", self.rollout(False, PS_FAIL="1"))
+        self.assertIn("Cannot determine", self.rollout(False, PS_EMPTY="1"))
+        for name in ["codex", "claude", "agy", "zulip-mention-l"]:
+            self.assertIn(f"Retry when idle: {A}", self.rollout(False, CLIENT=name))
+        self.assertFalse((self.home / "fetches").exists())
+        self.assertFalse(self.target.exists())
+        self.assertIn("deferred", self.rollout(False, CLIENT="claude", AT="2"))
+        self.assertFalse(self.log.exists())
+        self.assertIn("Skills verified", self.rollout(False, CLIENT="agy", AT="3"))
+        self.assertTrue(self.log.exists())
+        self.assertEqual(os.readlink(self.current), "0.3.0")
+        self.assertIn("updated", self.rollout())
+
+    def test_listener_preflight(self):
+        self.listener_fixture()
+        self.target.symlink_to("0.3.0")
+        self.assertIn("Unexpected link", self.rollout(False))
+        self.target.unlink()
+        self.current.unlink()
+        (self.root / "0.4.0").mkdir()
+        self.current.symlink_to("0.4.0")
+        self.assertIn("Unexpected listener", self.rollout(False))
+        self.current.unlink()
+        self.current.symlink_to("0.3.0")
+        old = self.root / "0.3.0"
+        old.rename(self.root / "old")
+        old.symlink_to("old")
+        self.assertIn("Unexpected listener", self.rollout(False))
+        old.unlink()
+        (self.root / "old").rename(old)
+        (self.home / "archive").write_text("invalid")
+        self.assertIn("Wrong SHA-256", self.rollout(False))
+        self.assertFalse(self.target.exists())
+        self.assertFalse((self.second / "new-file").exists())
+        self.assertFalse(self.log.exists())
+
+    def test_listener_requires_matching_skills(self):
+        self.listener_fixture()
+        skills = self.scripts / "skills.sh"
+        original = skills.read_text()
+        skills.write_text(original.replace(self.minimum, "0" * 40))
+        self.assertIn("Cannot verify agent-skills", self.rollout(False))
+        skills.write_text(original)
+        self.rollout()
+        (self.home / "agent-skills.installed").unlink()
+        self.assertIn("pending changes", self.rollout(False))
+        self.assertEqual(self.log.read_text().splitlines(), ["llm-skills", "agent-skills"])
+
+    def test_listener_install_failure(self):
+        self.listener_fixture()
+        self.assertIn("copy: agent-skills/install", self.rollout(False, FAIL="agent-skills"))
+        self.assertEqual(os.readlink(self.current), "0.3.0")
+
+    def test_listener_rollback(self):
+        self.listener_fixture()
+        self.assertIn("Restored listener 0.3.0", self.rollout(False, FAIL_ACTIVE="1"))
+        self.assertEqual(os.readlink(self.current), "0.3.0")
+        self.assertIn("updated", self.rollout())
+        self.assertEqual(os.readlink(self.current), "0.3.1")
+
+    def test_listener_fleet_results(self):
+        self.listener_fixture()
+        key = (self.home / ".ssh/key.pub").read_text()
+        with (self.home / ".ssh/known_hosts").open("a") as pins:
+            for name in [SLOT, X1 + "a", X1 + "b", B]:
+                pins.write(f"{name} {key}")
+        (self.home / "ssh").write_text("""#!/usr/bin/env bash
+case ${@: -2:1} in
+    sean@agent-host-1a) echo busy; exit 75 ;;
+    sean@agent-host-2a) exit 255 ;;
+    sean@agent-host-2b) exit 75 ;;
+    sean@agent-host-4a) echo updated ;;
+    sean@agent-host-4b) echo 'already current' ;;
+esac
+""")
+        report = self.rollout(False, "all")
+        self.assertIn("Retry when idle: agent-host-1a", report)
+        self.assertIn("Failed guests: agent-host-2a, agent-host-2b", report)
+        self.assertIn(f"{A} updated", report)
+        self.assertIn(f"{B} already current", report)
+
+    def test_listener_upgrade_with_newer_skills(self):
+        self.listener_fixture()
+        self.rollout()
+        original = self.current.lstat()
+        repo = self.home / "SeanTAllen/agent-skills.git"
+        self.commit(repo, (repo / "install.py").read_text() + "\n")
+        self.assertIn(f"{A} updated", self.rollout())
+        self.assertEqual(self.current.lstat().st_ctime_ns, original.st_ctime_ns)
+        self.assertIn(f"{A} already current", self.rollout())
+
+    def test_listener_verify_before_activation(self):
+        self.listener_fixture()
+        report = self.rollout(False, UNDO_FIRST="1")
+        self.assertIn("llm-skills still has pending changes", report)
+        self.assertIn("copy: llm-skills/verify", report)
+        self.assertEqual(self.log.read_text().splitlines(), ["llm-skills", "agent-skills"])
+        self.assertEqual(os.readlink(self.current), "0.3.0")
+
+    def test_listener_interrupted_activation(self):
+        self.listener_fixture()
+        for name in ("TERM", "HUP"):
+            with self.subTest(signal=name):
+                report = self.rollout(False, SIGNAL=name)
+                self.assertEqual(os.readlink(self.current), "0.3.0")
+                self.assertIn("Restored listener", report)

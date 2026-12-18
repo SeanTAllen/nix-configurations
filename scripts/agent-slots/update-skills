@@ -34,47 +34,69 @@ def revision(source):
     return match[1]
 
 
-def update(slot, revisions):
+def update(slot, revisions, listener):
     with tempfile.TemporaryDirectory() as directory:
         pins = Path(directory) / "pin"
         pins.write_text(guest.entry(slot, guest.pin(slot)))
         verify = shlex.join(["bash", "-c", (HERE / "verify.sh").read_text(),
                              "bash", slot])
+        options = ["--with-listener", (HERE / "listener.py").read_text()] if listener else []
         install = shlex.join(["timeout", "-k", "10s", "240s", "bash", "-c",
                               (HERE / "skills.sh").read_text(),
-                              "bash", "update", *revisions])
+                              "bash", "update", *options, *revisions])
         result = subprocess.run(
             ["ssh", *guest.ssh_options(pins), "-oConnectTimeout=10", "-n",
              f"sean@{slot}", f"{verify} >/dev/null && {install}"],
-            timeout=300,
+            timeout=300, stdout=subprocess.PIPE if listener else None, text=True,
         )
+        status = result.stdout.splitlines() if listener else []
+        if result.returncode == 75 and status[-1:] == ["busy"]:
+            return "deferred"
+        if result.returncode and result.stdout:
+            print(result.stdout, file=sys.stderr, end="")
         if result.returncode == 124:
             raise RuntimeError("Guest update timed out. Check the guest before retrying.")
         if result.returncode:
             raise RuntimeError(f"SSH or guest command exited {result.returncode}")
 
+        if not listener:
+            return "up to date"
+        if not status or status[-1] not in ("updated", "already current"):
+            raise RuntimeError("Missing listener verification result")
+        return status[-1]
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=["all", *guest.HOSTS])
-    target = parser.parse_args().target
+    parser.add_argument("--with-listener", action="store_true",
+                        help="also update the Zulip listener on idle guests")
+    args = parser.parse_args()
+    target = args.target
     revisions = [f"{source}={revision(source)}" for source in SOURCES]
     print(*revisions, sep="\n", flush=True)
     failures = []
+    deferred = []
     for slot in guest.HOSTS if target == "all" else [target]:
         print(f"Updating {slot}", flush=True)
         try:
-            update(slot, revisions)
+            status = update(slot, revisions, args.with_listener)
         except subprocess.TimeoutExpired:
             print(f"{slot} timed out. Check the guest before retrying.", file=sys.stderr)
         except (OSError, subprocess.CalledProcessError, RuntimeError, ValueError) as error:
             print(f"{slot} failed: {error}", file=sys.stderr)
         else:
-            print(f"{slot} up to date", flush=True)
+            if status == "deferred":
+                deferred.append(slot)
+            print(f"{slot} {status}", flush=True)
             continue
         failures.append(slot)
+    if deferred:
+        print("Retry when idle: " + ", ".join(deferred), file=sys.stderr)
     if failures:
         sys.exit("Failed guests: " + ", ".join(failures))
+    if deferred:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

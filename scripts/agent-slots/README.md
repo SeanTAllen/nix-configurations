@@ -97,6 +97,20 @@ The command reads the latest `main` revision of each repository once. It contact
 
 Both installer previews must report no pending changes for the guest to pass. If a guest fails, the command continues with the other guests. It lists failed guests and exits with a nonzero status. A failure can leave one or both checkouts or installations updated. Check the reported error, preserve any local work and retry. If the command reports that upstream `main` changed during an update of all guests, rerun `scripts/agent-slots/update-skills all` when all guests are idle.
 
+## Update the Zulip listener and skills together
+
+Run this command from the workstation for guests that already use the Bash launcher and the `current` link under `~/.local/share/zulip-mention-listener`.
+
+```sh
+scripts/agent-slots/update-skills --with-listener all
+```
+
+Use a guest name in place of `all` to update one guest. Keep new sessions and provisioning off the guest during the update. The command checks for Claude Code, Codex, Antigravity and Zulip listener processes at the start, before the skill update and before the listener switch. It cannot prevent a session from starting between checks. It does not stop running agents or listeners.
+
+This option accepts listener 0.3.0 or 0.3.1. It requires both installed skill sets to match their current managed checkouts. It requires the [Zulip recovery commit](https://github.com/SeanTAllen/agent-skills/commit/706dd6801ff78b8c8f2e98a778b419691a50de27) or a descendant in `agent-skills`. The guest downloads [listener 0.3.1](https://github.com/SeanTAllen/zulip-mention-listener/releases/tag/0.3.1) and verifies the archive against the pinned SHA-256 digest. It checks an existing copy against the release before reuse. After both skill installers pass verification, the guest switches `current` to the new release. It keeps the old directory and restores the previous link if the activation check fails.
+
+The command reports each guest as updated, already current, deferred or failed. It exits with a nonzero status if any guest needs attention. Repeat the command when deferred guests are idle. After a forced shutdown, repeat the command to verify the selected listener. A late deferral can leave the new skills installed with the previous listener. If an installer fails partway through, check its reported paths and save any local edits before using the skills-only command to finish that installation. Then repeat the combined command. Start new sessions to use the new listener.
+
 ## Check or configure an enrolled guest
 
 To preview user configuration on an enrolled guest, then apply it, run these commands separately.
