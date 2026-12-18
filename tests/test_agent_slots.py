@@ -147,6 +147,58 @@ class Provision(unittest.TestCase):
         self.assertNotIn("PRIVATE KEY", p.stdout + p.stderr)
         return log.read_text()
 
+    def test_update_guest_selection_and_failures(self):
+        guests = [SLOT, X1 + "a", X1 + "b", A, B]
+        with self.known.open("a") as known:
+            for guest in (SLOT, X1 + "b", B):
+                known.write(f"{guest} ssh-ed25519 {self.key}\n")
+        self.fake("git", r"""
+            test "$1" = ls-remote
+            test "$PWD" = /
+            test "$GIT_CONFIG_GLOBAL" = /dev/null
+            test "$GIT_CONFIG_NOSYSTEM" = 1
+            test "$GIT_ALLOW_PROTOCOL" = https
+            echo "$3" >> "$HOME/sources"
+            printf '%040d\trefs/heads/main\n' 1
+        """)
+        self.fake("ssh", r"""
+            slot=${@: -2:1}
+            echo "$slot" >> "$HOME/visited"
+            for option; do
+                if [[ $option == -oUserKnownHostsFile=* ]]; then
+                    test "$(cat "${option#*=}")" = "${slot#sean@} ssh-ed25519 $PIN"
+                fi
+            done
+            [[ "$*" == *-oUserKnownHostsFile=* && "$*" == *-oStrictHostKeyChecking=yes* ]]
+            [[ "$*" == *-oForwardAgent=no* && "$*" == *-oBatchMode=yes* ]]
+            [[ "$*" == *"timeout -k 10s 240s"* ]]
+            if [[ $slot == sean@agent-host-2b ]]; then exit 124; fi
+            [[ $slot != sean@agent-host-1a ]]
+        """)
+        command = SCRIPTS / "update-skills"
+        for args in ([], [HOST], ["other"], [A, B]):
+            result = subprocess.run([command, *args], env=self.env, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+        sources = self.home / "sources"
+        self.assertFalse(sources.exists())
+        result = subprocess.run([command, "all"], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Guest update timed out", result.stderr)
+        self.assertIn("Failed guests: agent-host-1a, agent-host-2a, agent-host-2b", result.stderr)
+        self.assertIn("agent-host-4b up to date", result.stdout)
+        self.assertEqual((self.home / "visited").read_text().splitlines(),
+                         ["sean@" + name for name in guests if name != X1 + "a"])
+        self.assertEqual(sources.read_text().splitlines(), [
+            "https://github.com/ponylang/llm-skills.git",
+            "https://github.com/SeanTAllen/agent-skills.git",
+        ])
+        self.assertFalse((self.home / "log").exists())
+        self.fake("git", "echo invalid")
+        (self.home / "visited").unlink()
+        result = subprocess.run([command, A], env=self.env, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.home / "visited").exists())
+
     def test_single_configured_target(self):
         for args in [(), ("*",), ("agent-host-1b",), ("agent-host-2c",),
                      ("agent-host-4c",), (A, B), (HOST,), ("",)]:
@@ -1385,3 +1437,236 @@ class SkillMigration(unittest.TestCase):
         self.git("switch", "-q", "main")
         self.git("commit", "--allow-empty", "-qm", "local commit")
         reject()
+
+
+class SkillUpdate(unittest.TestCase):
+    sources = ("ponylang/llm-skills", "SeanTAllen/agent-skills")
+
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.base = self.home / ".local/share/agent-sync"
+        self.base.mkdir(parents=True)
+        self.env = dict(HOME=str(self.home), PATH=f"{self.home}:{os.environ['PATH']}",
+                        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                        GIT_ALLOW_PROTOCOL="file", REAL_GIT=shutil.which("git"))
+        self.scripts = self.home / "slot"
+        shutil.copytree(SCRIPTS, self.scripts)
+        (self.scripts / "verify.sh").write_text('test "$1" = agent-host-4a && test -z "$FAIL_VERIFY"')
+        ssh = self.home / ".ssh"
+        ssh.mkdir()
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", ssh / "key"], check=True)
+        (ssh / "known_hosts").write_text(f"{A} " + (ssh / "key.pub").read_text())
+        for name, script in {
+            "ssh": 'test "${@: -2:1}" = sean@agent-host-4a\nexec bash -c "${!#}"',
+            "git": r"""
+                if [[ $1 == ls-remote && $3 == *agent-skills.git && $STALE ]]; then
+                    printf '%040d\trefs/heads/main\n' 1
+                    exit
+                fi
+                if [[ $1 == ls-remote || $3 == fetch ]]; then
+                    export GIT_ALLOW_PROTOCOL=file
+                    if [[ $3 == fetch ]]; then echo "$2" >> "$HOME/fetches"; fi
+                    exec "$REAL_GIT" -c "url.file://$HOME/.insteadOf=https://github.com/" "$@"
+                fi
+                exec "$REAL_GIT" "$@"
+            """,
+        }.items():
+            path = self.home / name
+            path.write_text("#!/usr/bin/env bash\nset -e\n" + script + "\n")
+            path.chmod(0o755)
+        for source in self.sources:
+            origin = self.home / (source + ".git")
+            origin.mkdir(parents=True)
+            self.git(origin, "init", "-b", "main")
+            self.commit(origin, "raise SystemExit(1)")
+            repo = self.base / Path(source).name
+            self.git(self.base, "clone", str(origin), repo.name)
+            self.git(repo, "remote", "set-url", "origin", f"https://github.com/{source}.git")
+            (origin / "new-file").write_text(source)
+            self.git(origin, "add", "new-file")
+            self.commit(origin, """
+from pathlib import Path
+import os, sys
+repo = Path.cwd().name
+args = ["--claude", "--codex", "--antigravity"]
+if repo == "agent-skills":
+    args.extend(["--profile", "pony"])
+done = Path.home() / (repo + ".installed")
+if "--dry-run" in sys.argv:
+    assert sys.argv[1:] == ["--dry-run", *args]
+    if os.environ.get("EMPTY") == repo:
+        raise SystemExit(0)
+    if os.environ.get("UNEXPECTED") == repo:
+        print("unexpected output")
+        print("  up to date: x")
+        raise SystemExit(0)
+    print("DRY RUN (no changes will be made)")
+    if os.environ.get("BLOCKED") == repo:
+        print("Claude Code: skip (blocked skills directory): .claude/skills")
+        print("Codex and Antigravity: skip (blocked skills directory): .agents/skills")
+    elif os.environ.get("SKIP") == repo:
+        print("  skip (existing path): edited")
+    else:
+        print("  up to date: x" if done.exists() else "  copy: x")
+else:
+    assert sys.argv[1:] == args
+    if os.environ.get("FAIL") == repo:
+        raise SystemExit(3)
+    with (Path.home() / "installs").open("a") as log:
+        print(repo, file=log)
+    if repo == "agent-skills" and os.environ.get("UNDO_FIRST"):
+        (Path.home() / "llm-skills.installed").unlink()
+    if os.environ.get("PENDING") != repo:
+        done.touch()
+""")
+        self.first = self.base / "llm-skills"
+        self.second = self.base / "agent-skills"
+        self.log = self.home / "installs"
+
+    def git(self, cwd, *args):
+        return subprocess.run([self.env["REAL_GIT"], *args], cwd=cwd, check=True,
+                              env=self.env, text=True, capture_output=True).stdout.strip()
+
+    def commit(self, cwd, text):
+        (cwd / "install.py").write_text(text)
+        self.git(cwd, "add", "install.py")
+        self.git(cwd, "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                 "commit", "-qm", "installer")
+
+    def update(self, ok=True, **env):
+        result = subprocess.run([self.scripts / "update-skills", A], env=self.env | env,
+                                text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return result.stderr
+
+    def test_fast_forward_repeat_and_provision(self):
+        self.update()
+        self.update()
+        self.assertNotEqual(self.git(self.first, "rev-parse", "HEAD"),
+                            self.git(self.second, "rev-parse", "HEAD"))
+        for source in self.sources:
+            repo = self.base / Path(source).name
+            tip = self.git(self.home / (source + ".git"), "rev-parse", "HEAD")
+            self.assertEqual(self.git(repo, "rev-parse", "HEAD"), tip)
+            self.assertEqual(self.git(repo, "rev-parse", "origin/main"), tip)
+        for mode in ("check", "apply"):
+            result = subprocess.run(["bash", SCRIPTS / "skills.sh", mode, *self.sources],
+                                    env=self.env, check=True, text=True, capture_output=True)
+            self.assertNotIn("changed", result.stdout)
+        self.assertEqual(self.log.read_text().splitlines(), ["llm-skills", "agent-skills"])
+
+    def test_preflight_precedes_fetch(self):
+        import fcntl
+        self.update(False, FAIL_VERIFY="1")
+        lock = os.open(self.base, os.O_RDONLY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIn("Another skill update", self.update(False))
+        finally:
+            os.close(lock)
+        self.git(self.second, "config", "status.showUntrackedFiles", "no")
+        dirty = self.second / "edited"
+        dirty.touch()
+        self.assertIn("clean", self.update(False))
+        dirty.unlink()
+        self.git(self.second, "switch", "-c", "work")
+        self.assertIn("clean", self.update(False))
+        self.git(self.second, "switch", "main")
+        self.git(self.second, "remote", "set-url", "origin", "wrong")
+        self.assertIn("standalone", self.update(False))
+        self.git(self.second, "remote", "set-url", "origin", "https://github.com/SeanTAllen/agent-skills.git")
+        self.git(self.second, "config", "url.fake.insteadOf", "https://github.com/")
+        self.assertIn("Expected origin", self.update(False))
+        self.git(self.second, "config", "--unset", "url.fake.insteadOf")
+        legacy = self.base / "claude"
+        legacy.mkdir()
+        self.assertIn("provisioning", self.update(False))
+        legacy.rmdir()
+        directory = self.base.rename(self.home / "redirect")
+        self.base.symlink_to(directory)
+        self.assertIn("provisioning", self.update(False))
+        self.base.unlink()
+        directory.rename(self.base)
+        working = self.home / "code"
+        shutil.copytree(self.second, working)
+        head = self.git(working, "rev-parse", "HEAD")
+        self.git(self.second, "config", "core.worktree", str(working))
+        self.assertIn("standalone", self.update(False))
+        self.git(self.second, "config", "--unset", "core.worktree")
+        dotgit = self.second / ".git"
+        gitdir = dotgit.rename(self.home / "gitdir")
+        dotgit.symlink_to(working / ".git")
+        self.assertIn("standalone", self.update(False))
+        dotgit.unlink()
+        gitdir.rename(dotgit)
+        self.assertEqual(self.git(working, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.git(working, "status", "--porcelain"), "")
+        moved = self.second.rename(self.home / "outside")
+        self.assertIn("standalone", self.update(False))
+        self.second.symlink_to(moved)
+        self.assertIn("standalone", self.update(False))
+        self.assertFalse((self.home / "fetches").exists())
+        self.assertFalse(self.log.exists())
+
+    def test_changed_target_or_divergence_leaves_both_heads(self):
+        before = self.git(self.first, "rev-parse", "HEAD")
+        self.assertIn("changed during", self.update(False, STALE="1"))
+        self.assertEqual(self.git(self.first, "rev-parse", "HEAD"), before)
+        for repo in (self.first, self.second):
+            self.assertEqual(self.git(repo, "rev-parse", "origin/main"),
+                             self.git(repo, "rev-parse", "HEAD"))
+        self.commit(self.second, "local")
+        local = self.git(self.second, "rev-parse", "HEAD")
+        self.assertIn("Cannot fast-forward", self.update(False))
+        self.assertEqual(self.git(self.first, "rev-parse", "HEAD"), before)
+        self.assertEqual(self.git(self.second, "rev-parse", "HEAD"), local)
+        self.assertFalse(self.log.exists())
+
+    def test_conflict_failure_and_retry(self):
+        error = self.update(False, BLOCKED="llm-skills")
+        self.assertIn(".claude/skills", error)
+        self.assertIn(".agents/skills", error)
+        self.assertIn("edited", self.update(False, SKIP="llm-skills"))
+        self.assertFalse(self.log.exists())
+        self.update(False, FAIL="agent-skills")
+        self.assertEqual(self.log.read_text().splitlines(), ["llm-skills"])
+        self.assertIn("pending changes", self.update(False, PENDING="agent-skills"))
+        self.update()
+        self.assertEqual(self.log.read_text().splitlines(),
+                         ["llm-skills", "agent-skills", "agent-skills"])
+
+    def test_incomplete_checkout(self):
+        for flag in ("assume-unchanged", "skip-worktree"):
+            self.git(self.second, "update-index", "--" + flag, "install.py")
+            self.assertIn("complete checkout", self.update(False))
+            self.git(self.second, "update-index", "--no-" + flag, "install.py")
+        self.git(self.first, "sparse-checkout", "set", "--no-cone", "/install.py")
+        self.assertEqual(self.git(self.first, "ls-files", "-v"), "H install.py")
+        self.assertIn("complete checkout", self.update(False))
+        self.git(self.first, "sparse-checkout", "set", "--no-cone", "/missing")
+        self.assertFalse((self.first / "install.py").exists())
+        self.assertIn("complete checkout", self.update(False))
+        self.assertFalse((self.home / "fetches").exists())
+
+    def test_ignored_collision(self):
+        (self.first / ".git/info/exclude").write_text("new-file\n")
+        ignored = self.first / "new-file"
+        ignored.write_text("local")
+        self.assertIn("new-file", self.update(False))
+        self.assertEqual(ignored.read_text(), "local")
+        self.assertFalse(self.log.exists())
+
+    def test_missing_preview_or_filter_error(self):
+        self.assertIn("Missing file report", self.update(False, EMPTY="llm-skills"))
+        self.assertIn("Missing file report", self.update(False, UNEXPECTED="llm-skills"))
+        grep = self.home / "grep"
+        grep.write_text("#!/usr/bin/env bash\nexit 2\n")
+        grep.chmod(0o755)
+        self.update(False)
+        self.assertFalse(self.log.exists())
+
+    def test_verify_after_both_installers(self):
+        self.assertIn("llm-skills still has pending changes", self.update(False, UNDO_FIRST="1"))
+        self.update()
+        self.assertEqual(self.log.read_text().splitlines(),
+                         ["llm-skills", "agent-skills", "llm-skills"])
