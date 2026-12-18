@@ -75,6 +75,28 @@ Run full provisioning on each existing guest to install `bash-completion`, `zoxi
 
 The workspace step adds the working copies to zoxide once, so you can jump to a repository before your first visit. Later runs leave your rankings alone. Bash keeps its built-in `cd`. Provisioning adds no global `fzf` key bindings. Bash skips the shortcuts in noninteractive shells and `bash -c` commands.
 
+## Update skills on enrolled guests
+
+Save any local edits to installed skills, instructions and managed settings first. An update can overwrite those edits even if both repositories already have the latest revisions.
+
+When all five guests are idle, run this command from the repository root on the Linux workstation.
+
+```sh
+scripts/agent-slots/update-skills all
+```
+
+To update one guest or retry a failed update, use its name.
+
+```sh
+scripts/agent-slots/update-skills agent-host-4b
+```
+
+Use Python 3, Git and OpenSSH on the workstation. Use the same SSH identity and verified guest keys as for provisioning. Each guest needs both managed checkouts under `~/.local/share/agent-sync`. If a checkout is missing or still named `claude`, run `scripts/agent-slots/provision --guest NAME` first. Keep provisioning and updates separate.
+
+The command reads the latest `main` revision of each repository once. It contacts each selected guest in turn. On each guest, it checks both repositories before it fast-forwards either checkout. It runs the `llm-skills` installer first, then the `agent-skills` installer with the Pony profile. Both installers update skills for Claude Code, Codex and Antigravity. The `agent-skills` installer also updates instructions and settings. The command leaves working copies under `~/code` alone. It does not restart agents. Start a new session to load new instructions.
+
+Both installer previews must report no pending changes for the guest to pass. If a guest fails, the command continues with the other guests. It lists failed guests and exits with a nonzero status. A failure can leave one or both checkouts or installations updated. Check the reported error, preserve any local work and retry. If the command reports that upstream `main` changed during an update of all guests, rerun `scripts/agent-slots/update-skills all` when all guests are idle.
+
 ## Check or configure an enrolled guest
 
 To preview user configuration on an enrolled guest, then apply it, run these commands separately.

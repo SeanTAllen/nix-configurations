@@ -11,48 +11,19 @@ import subprocess
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
+import guest
+
 HERE = Path(__file__).resolve().parent
-HOSTS = {
-    "agent-host-1a": "agent-host-1",
-    "agent-host-2a": "agent-host-2",
-    "agent-host-2b": "agent-host-2",
-    "agent-host-4a": "agent-host-4",
-    "agent-host-4b": "agent-host-4",
-}
 ADMIN = (HERE.parents[1] / "modules/agent-host/admin.pub").read_text().split()[1]
-KNOWN = Path.home() / ".ssh/known_hosts"
 VAULT = Path.home() / ".config/pony-agents/keys"
 DESTINATIONS = ("pony-macos-air", "pony-windows", "perf-tester",
                 "pony-rpi4-32", "pony-rpi4-64", "github.com")
 
 
-def pin(name):
-    result = subprocess.run(["ssh-keygen", "-F", name, "-f", KNOWN],
-                            capture_output=True, text=True)
-    if result.returncode == 1 and not result.stdout and not result.stderr:
-        return None
-    result.check_returncode()
-    records = [line.split() for line in result.stdout.splitlines() if not line.startswith("#")]
-    keys = [row[2] for row in records if len(row) >= 3 and row[1] == "ssh-ed25519"]
-    if any(len(row) >= 4 and row[0] == "@revoked" and row[3] in keys for row in records):
-        sys.exit(f"Revoked SSH host key for {name}")
-    if len(keys) != 1:
-        sys.exit(f"Expected one trusted ED25519 key for {name} in {KNOWN}")
-    return keys[0]
-
-
-def entry(name, key):
-    if not key or len(key.split()) != 1:
-        sys.exit(f"Missing SSH host key for {name}")
-    line = f"{name} ssh-ed25519 {key}\n"
-    subprocess.run(["ssh-keygen", "-lf", "-"], input=line, text=True,
-                   stdout=subprocess.DEVNULL, check=True)
-    return line
-
-
 def bootstrap(slot, expected, pins, ssh_args):
-    host = HOSTS[slot]
-    pins.write_text(entry(host, pin(host)))
+    host = guest.HOSTS[slot]
+    pins.write_text(guest.entry(host, guest.pin(host)))
     command = shlex.join(["sudo", "bash", "-c", (HERE / "host.sh").read_text(),
                           "bash", slot, expected or "", (HERE / "packages.sh").read_text(), ADMIN])
     # Relay prompts immediately, including sudo's prompt without a newline.
@@ -69,11 +40,11 @@ def bootstrap(slot, expected, pins, ssh_args):
                     keys.append(line[9:].decode("ascii").strip())
         if process.wait() or len(keys) != 1:
             sys.exit("Bootstrap failed. Check the host output before retrying.")
-    line = entry(slot, keys[0])
+    line = guest.entry(slot, keys[0])
     if expected and keys[0] != expected:
         sys.exit(f"SSH host key mismatch for {slot}")
     if not expected:
-        with KNOWN.open("a") as file:
+        with guest.KNOWN.open("a") as file:
             file.write("\n" + line)
     return keys[0]
 
@@ -114,7 +85,7 @@ def prepare_keys(work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("slot", choices=HOSTS)
+    parser.add_argument("slot", choices=guest.HOSTS)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="preview an enrolled guest")
     mode.add_argument("--guest", action="store_true", help="skip the host bootstrap")
@@ -123,21 +94,18 @@ def main():
         if not shutil.which(tool):
             sys.exit(f"Install {tool} on the controller")
     os.umask(0o077)
-    key = pin(args.slot)
+    key = guest.pin(args.slot)
     if not key and (args.check or args.guest or args.slot == "agent-host-4a"):
         sys.exit(f"Missing trusted SSH key for {args.slot}")
     with tempfile.TemporaryDirectory(dir="/dev/shm") as directory:
         work = Path(directory)
         pins = work / "pin"
-        ssh_args = ["-F", "/dev/null", "-oBatchMode=yes", "-oForwardAgent=no",
-                    "-oControlPath=none", "-oStrictHostKeyChecking=yes",
-                    "-oGlobalKnownHostsFile=/dev/null", "-oHostKeyAlgorithms=ssh-ed25519",
-                    "-oUserKnownHostsFile=" + str(pins)]
+        ssh_args = guest.ssh_options(pins)
         shutil.copyfile(HERE / "ssh_config", work / "config")
-        (work / "pony-agent-known_hosts").write_text("".join(entry(h, pin(h)) for h in DESTINATIONS))
+        (work / "pony-agent-known_hosts").write_text("".join(guest.entry(h, guest.pin(h)) for h in DESTINATIONS))
         if not (args.guest or args.check):
             key = bootstrap(args.slot, key, pins, ssh_args)
-        pins.write_text(entry(args.slot, key))
+        pins.write_text(guest.entry(args.slot, key))
         prepare_keys(work)
         command = ["ansible-playbook", "-i", args.slot + ",", str(HERE / "site.yml"),
                    "-e", "controller_dir=" + directory]
@@ -150,5 +118,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

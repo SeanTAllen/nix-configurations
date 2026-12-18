@@ -40,7 +40,7 @@ Run `bash tests/test-adopt-home-files.sh` to test backup handling.
 
 Run `bash tests/test-agent-slots.sh` with Python 3, Ansible Core 2.21 and `script` from util-linux to test guest verification, SSH credential handling and interactive Bash with disposable files.
 
-Run the Python suite with `python3 -m unittest discover -s tests`. It needs `pydantic-core`, Git, OpenSSH, `jq` and a writable `/dev/shm` on Linux.
+Run the Python suite with `python3 -m unittest discover -s tests`. It needs `pydantic-core`, Git, OpenSSH, `jq`, `flock` and a writable `/dev/shm` on Linux.
 
 Run the Brave migration checks in [scripts/brave-migration/README.md](scripts/brave-migration/README.md#test-the-migration) when changing the exporter or installer. The graphical check uses a disposable Brave profile directory.
 
