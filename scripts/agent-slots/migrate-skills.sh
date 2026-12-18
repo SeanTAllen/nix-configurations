@@ -3,6 +3,12 @@ set -euo pipefail
 
 mode=$1
 base=$HOME/.local/share/agent-sync
+for path in "$base" "$base/llm-skills" "$base/agent-skills"; do
+  if [[ -L $path || $(realpath -m "$path") != "$path" ]]; then
+    echo "Expected a real managed directory at $path." >&2
+    exit 1
+  fi
+done
 if [[ ! -e $base/claude && ! -L $base/claude ]]; then exit 0; fi
 cd "$base"
 

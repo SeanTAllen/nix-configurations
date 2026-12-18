@@ -2,6 +2,29 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
+packages=(
+  tailscale build-essential clang cmake git libclang-rt-dev lldb
+  make xz-utils zlib1g-dev python3-pip wget libssl-dev systemtap-sdt-dev gh jq
+  file unzip ripgrep rsync ninja-build pkg-config openssh-client iproute2 procps
+  qemu-system-x86 qemu-utils expect genisoimage cloud-image-utils libarchive-tools
+  bzip2 netpbm docker.io docker-cli docker-buildx python-is-python3 python3-venv
+  shellcheck valgrind strace lsof htop man-db manpages time bind9-dnsutils zip tree fd-find
+  bash-completion zoxide fzf
+)
+if [[ $1 == --check ]]; then
+  missing=()
+  for package in curl ca-certificates "${packages[@]}"; do
+    if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package") != installed ]]; then
+      missing+=("$package")
+    fi
+  done
+  if (( ${#missing[@]} )); then
+    echo "Run full provisioning on $2 for missing Debian packages: ${missing[*]}" >&2
+    exit 1
+  fi
+  exit 0
+fi
+
 state=$(systemctl show -p UnitFileState --value tmp.mount)
 if [[ $state != masked ]]; then
   systemctl mask tmp.mount
@@ -47,13 +70,7 @@ if [[ ! -f $repo ]]; then
 fi
 [[ $(cat "$repo") == "$source" ]] || { echo "Unexpected $repo" >&2; exit 1; }
 
-install_missing tailscale build-essential clang cmake git libclang-rt-dev lldb \
-  make xz-utils zlib1g-dev python3-pip wget libssl-dev systemtap-sdt-dev gh jq \
-  file unzip ripgrep rsync ninja-build pkg-config openssh-client iproute2 procps \
-  qemu-system-x86 qemu-utils expect genisoimage cloud-image-utils libarchive-tools \
-  bzip2 netpbm docker.io docker-cli docker-buildx python-is-python3 python3-venv \
-  shellcheck valgrind strace lsof htop man-db manpages time bind9-dnsutils zip tree fd-find \
-  bash-completion zoxide fzf
+install_missing "${packages[@]}"
 
 ensure_service() {
   local service=$1 unit_state

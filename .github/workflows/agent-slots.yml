@@ -25,4 +25,5 @@ jobs:
           PACKAGES: .#nixosConfigurations.agent-host-4.pkgs
         run: |
           nix shell "$PACKAGES.shellcheck" -c shellcheck scripts/agent-slots/*.sh tests/test-agent-slots.sh
+          nix shell "$PACKAGES.shellcheck" -c shellcheck -s bash scripts/agent-slots/zulip-listener.bash
           nix shell "$PACKAGES.ansible" "$PACKAGES.python3" -c bash tests/test-agent-slots.sh

@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import os
 import pwd
 import shlex
@@ -47,6 +48,11 @@ class Provision(unittest.TestCase):
             self.host_keys[host] = pair.with_suffix(".pub").read_text().split()[1]
             with self.known.open("a") as known:
                 known.write(f"{host} ssh-ed25519 {self.host_keys[host]}\n")
+        self.env["REAL_GIT"] = shutil.which("git")
+        self.fake("git", r"""
+            if [[ $1 == ls-remote && $2 == --exit-code ]]; then printf '%040d\trefs/heads/main\n' 1; exit; fi
+            exec "$REAL_GIT" "$@"
+        """)
         self.fake("hostname", 'echo "${PHYSICAL:-agent-host-4}"')
         self.fake("sudo", 'test -z "$DENY"; exec "$@"')
         self.fake("ssh", r"""
@@ -122,7 +128,13 @@ class Provision(unittest.TestCase):
             esac
         """)
         self.fake("sops", 'echo decrypt >> "$HOME/log"; cat "${!#}"')
+        self.env.update(ANSIBLE_RUN_TAGS="skills", ANSIBLE_SKIP_TAGS="always",
+                        ANSIBLE_INVENTORY_ENABLED="yaml", ANSIBLE_INVENTORY_UNPARSED_FAILED="False")
         self.fake("ansible-playbook", r"""
+            test -z "$ANSIBLE_RUN_TAGS$ANSIBLE_SKIP_TAGS"
+            test "$ANSIBLE_INVENTORY_ENABLED" = host_list
+            test "$ANSIBLE_INVENTORY_UNPARSED_FAILED" = True
+            [[ "$*" != *"skill_policy=repair"* && "$*" != *"--tags"* ]]
             for option in $ANSIBLE_SSH_ARGS; do
                 if [[ $option == -oUserKnownHostsFile=* ]]; then
                     cp "${option#*=}" "$HOME/guest.pin"
@@ -159,21 +171,35 @@ class Provision(unittest.TestCase):
             test "$GIT_CONFIG_NOSYSTEM" = 1
             test "$GIT_ALLOW_PROTOCOL" = https
             echo "$3" >> "$HOME/sources"
-            printf '%040d\trefs/heads/main\n' 1
+            if [[ $3 == */llm-skills.git ]]; then rev=1; else rev=2; fi
+            printf '%040d\trefs/heads/main\n' "$rev"
         """)
-        self.fake("ssh", r"""
-            slot=${@: -2:1}
+        self.fake("ansible-playbook", r"""
+            test -z "$ANSIBLE_RUN_TAGS$ANSIBLE_SKIP_TAGS"
+            test "$ANSIBLE_INVENTORY_ENABLED" = host_list
+            test "$ANSIBLE_INVENTORY_UNPARSED_FAILED" = True
+            [[ "$*" == *"skill_policy=repair"* ]]
+            slot=${2%,}
             echo "$slot" >> "$HOME/visited"
-            for option; do
+            for option in $ANSIBLE_SSH_ARGS; do
                 if [[ $option == -oUserKnownHostsFile=* ]]; then
-                    test "$(cat "${option#*=}")" = "${slot#sean@} ssh-ed25519 $PIN"
+                    test "$(cat "${option#*=}")" = "$slot ssh-ed25519 $PIN"
                 fi
             done
-            [[ "$*" == *-oUserKnownHostsFile=* && "$*" == *-oStrictHostKeyChecking=yes* ]]
-            [[ "$*" == *-oForwardAgent=no* && "$*" == *-oBatchMode=yes* ]]
-            [[ "$*" == *"timeout -k 10s 240s"* ]]
-            if [[ $slot == sean@agent-host-2b ]]; then exit 124; fi
-            [[ $slot != sean@agent-host-1a ]]
+            [[ "$ANSIBLE_SSH_ARGS" == *-oUserKnownHostsFile=* ]]
+            [[ "$ANSIBLE_SSH_ARGS" == *-oStrictHostKeyChecking=yes* ]]
+            [[ "$ANSIBLE_SSH_ARGS" == *-oForwardAgent=no* && "$ANSIBLE_SSH_ARGS" == *-oBatchMode=yes* ]]
+            [[ "$*" == *"--tags skills" ]]
+            python3 - "$7" <<'PYTHON'
+import json, sys
+assert json.loads(sys.argv[1])["skill_revisions"] == {
+    "ponylang/llm-skills": "1".zfill(40),
+    "SeanTAllen/agent-skills": "2".zfill(40),
+}
+PYTHON
+            if [[ $slot == agent-host-2b ]]; then exit 124; fi
+            if [[ $slot == agent-host-4a ]]; then touch "${5#*=}/busy"; fi
+            [[ $slot != agent-host-1a ]]
         """)
         command = SCRIPTS / "update-skills"
         for args in ([], [HOST], ["other"], [A, B]):
@@ -183,11 +209,11 @@ class Provision(unittest.TestCase):
         self.assertFalse(sources.exists())
         result = subprocess.run([command, "all"], env=self.env, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Guest update timed out", result.stderr)
+        self.assertIn("Retry when idle: agent-host-4a", result.stderr)
         self.assertIn("Failed guests: agent-host-1a, agent-host-2a, agent-host-2b", result.stderr)
-        self.assertIn("agent-host-4b up to date", result.stdout)
+        self.assertIn("agent-host-4b complete", result.stdout)
         self.assertEqual((self.home / "visited").read_text().splitlines(),
-                         ["sean@" + name for name in guests if name != X1 + "a"])
+                         [name for name in guests if name != X1 + "a"])
         self.assertEqual(sources.read_text().splitlines(), [
             "https://github.com/ponylang/llm-skills.git",
             "https://github.com/SeanTAllen/agent-skills.git",
@@ -198,6 +224,31 @@ class Provision(unittest.TestCase):
         result = subprocess.run([command, A], env=self.env, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.home / "visited").exists())
+
+    def test_require_both_skill_sources_in_order(self):
+        scripts = self.home / "slot"
+        shutil.copytree(SCRIPTS, scripts)
+        path = scripts / "releases.json"
+        release = json.loads(path.read_text())
+        sources = release["skill_sources"]
+        for wrong in (sources[1:], sources[::-1]):
+            with self.subTest(sources=wrong):
+                path.write_text(json.dumps(release | {"skill_sources": wrong}))
+                result = subprocess.run([scripts / "update-skills", A], env=self.env,
+                                        text=True, capture_output=True, timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Expected llm-skills followed by agent-skills", result.stderr)
+                self.assertFalse((self.home / "log").exists())
+
+    def test_fleet_requires_explicit_guest_mode(self):
+        self.assertEqual(self.invoke("all", ok=False), "")
+        self.assertIn(f"play {A},", self.invoke("--guest", "all", ok=False))
+        with self.known.open("a") as known:
+            for guest in (SLOT, X1 + "a", X1 + "b", B):
+                known.write(f"{guest} ssh-ed25519 {self.key}\n")
+        self.assertEqual(self.invoke("--check", "all").count(", --check"), 5)
+        self.assertEqual(self.invoke("--guest", "all").count("play "), 5)
+        self.assertFalse((self.home / "options").exists())
 
     def test_single_configured_target(self):
         for args in [(), ("*",), ("agent-host-1b",), ("agent-host-2c",),
@@ -693,6 +744,7 @@ if name == 'agent-skills':
     args += ['--profile', 'pony']
 log = pathlib.Path.home() / (name + '.log')
 if '--dry-run' in sys.argv:
+    print("DRY RUN (no changes will be made)")
     assert sys.argv[1:] == ['--dry-run', *args]
     if (log.parent / (name + '.edited')).exists():
         print((log.parent / (name + '.edited')).read_text())
@@ -713,8 +765,19 @@ else:
                 ["update-ref", "refs/remotes/origin/main", "HEAD"],
             ]:
                 subprocess.run(["git", *command], check=True, cwd=repo, env=self.env)
+        self.fake("git", r"""
+            if [[ $3 == fetch ]]; then
+                exec "$REAL_GIT" -C "$2" fetch -q . main
+            fi
+            exec "$REAL_GIT" "$@"
+        """)
+        specs = [source + "=" + subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=base / Path(source).name,
+            env=self.env, text=True).strip() for source in repos]
+
         def run(mode):
-            return subprocess.run(["bash", SCRIPTS / "skills.sh", mode, *repos], env=self.env,
+            return subprocess.run(["bash", SCRIPTS / "skills.sh", mode,
+                                   "repair", specs[-1].split("=")[1], *specs], env=self.env,
                                   text=True, capture_output=True)
         preview = run("check")
         self.assertEqual(preview.returncode, 0, preview.stderr)
@@ -723,7 +786,7 @@ else:
             self.assertFalse((self.home / f"{name}.log").exists())
             dirty = base / name / "other"
             dirty.touch()
-            self.assertNotEqual(run("apply").returncode, 0)
+            self.assertNotEqual(run("update").returncode, 0)
             dirty.unlink()
         absent = base / "llm-skills"
         absent.rename(base / "offline")
@@ -732,16 +795,16 @@ else:
         self.assertNotEqual(run("check").returncode, 0)
         dirty.unlink()
         (base / "offline").rename(absent)
-        first = run("apply")
+        first = run("update")
         self.assertEqual(first.returncode, 0, first.stderr)
-        second = run("apply")
+        second = run("update")
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertNotIn("changed", second.stdout)
         for name, message in (("llm-skills", "Claude Code: skip (blocked skills directory): x"),
                               ("agent-skills", "  skip (existing path): x")):
             edited = self.home / f"{name}.edited"
             edited.write_text(message)
-            for mode in ("check", "apply"):
+            for mode in ("check", "update"):
                 with self.subTest(message=message, mode=mode):
                     self.assertNotEqual(run(mode).returncode, 0)
                     self.assertEqual(edited.read_text(), message)
@@ -756,11 +819,11 @@ else:
                 self.assertEqual(preview.returncode, 0, preview.stderr)
                 self.assertIn("changed", preview.stdout.splitlines())
                 self.assertEqual(edited.read_text(), message)
-                applied = run("apply")
+                applied = run("update")
                 self.assertEqual(applied.returncode, 0, applied.stderr)
                 self.assertIn("changed", applied.stdout.splitlines())
                 self.assertFalse(edited.exists())
-                repeat = run("apply")
+                repeat = run("update")
                 self.assertEqual(repeat.returncode, 0, repeat.stderr)
                 self.assertNotIn("changed", repeat.stdout.splitlines())
 
@@ -1272,6 +1335,15 @@ PYTHON
             esac
         """)
 
+        for missing in ("", "curl", "procps", "docker-cli"):
+            result = subprocess.run(["bash", "-c", script, "bash", "--check", B],
+                                    env=self.env | dict(PARTIAL=missing), text=True,
+                                    capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, int(bool(missing)), result.stderr)
+            if missing:
+                self.assertIn(f"on {B} for missing Debian packages: {missing}", result.stderr)
+            self.assertFalse((self.home / "actions").exists())
+
         def run(state, ok=True, error=None, **env):
             log = self.home / "actions"
             log.write_text("")
@@ -1417,6 +1489,18 @@ class SkillMigration(unittest.TestCase):
         self.migrate("apply", ok=False)
         self.assertTrue(self.old.is_symlink())
 
+    def test_reject_redirected_clone_paths(self):
+        self.old.rename(self.old.with_name("other"))
+        base = self.new.parent
+        for path in (self.new, base / "llm-skills", base):
+            with self.subTest(path=path):
+                if path == base:
+                    base.rename(base.with_name("backup"))
+                path.symlink_to(Path(self.env["HOME"]))
+                for mode in ("check", "apply"):
+                    self.migrate(mode, ok=False, error="real managed directory")
+                path.unlink()
+
     def test_reject_unexpected_checkout(self):
         def reject():
             url = self.git("remote", "get-url", "origin")
@@ -1449,31 +1533,15 @@ class SkillUpdate(unittest.TestCase):
         self.env = dict(HOME=str(self.home), PATH=f"{self.home}:{os.environ['PATH']}",
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                         GIT_ALLOW_PROTOCOL="file", REAL_GIT=shutil.which("git"))
-        self.scripts = self.home / "slot"
-        shutil.copytree(SCRIPTS, self.scripts)
-        (self.scripts / "verify.sh").write_text('test "$1" = agent-host-4a && test -z "$FAIL_VERIFY"')
-        ssh = self.home / ".ssh"
-        ssh.mkdir()
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", ssh / "key"], check=True)
-        (ssh / "known_hosts").write_text(f"{A} " + (ssh / "key.pub").read_text())
-        for name, script in {
-            "ssh": 'test "${@: -2:1}" = sean@agent-host-4a\nexec bash -c "${!#}"',
-            "git": r"""
-                if [[ $1 == ls-remote && $3 == *agent-skills.git && $STALE ]]; then
-                    printf '%040d\trefs/heads/main\n' 1
-                    exit
-                fi
-                if [[ $1 == ls-remote || $3 == fetch ]]; then
-                    export GIT_ALLOW_PROTOCOL=file
-                    if [[ $3 == fetch ]]; then echo "$2" >> "$HOME/fetches"; fi
-                    exec "$REAL_GIT" -c "url.file://$HOME/.insteadOf=https://github.com/" "$@"
-                fi
-                exec "$REAL_GIT" "$@"
-            """,
-        }.items():
-            path = self.home / name
-            path.write_text("#!/usr/bin/env bash\nset -e\n" + script + "\n")
-            path.chmod(0o755)
+        path = self.home / "git"
+        path.write_text("""#!/usr/bin/env bash
+if [[ $3 == fetch ]]; then
+    echo "$2" >> "$HOME/fetches"
+    exec "$REAL_GIT" -c "url.file://$HOME/.insteadOf=https://github.com/" "$@"
+fi
+exec "$REAL_GIT" "$@"
+""")
+        path.chmod(0o755)
         for source in self.sources:
             origin = self.home / (source + ".git")
             origin.mkdir(parents=True)
@@ -1512,8 +1580,8 @@ if "--dry-run" in sys.argv:
     elif os.environ.get("SKIP") == repo:
         print("  skip (existing path): edited")
     else:
-        phase = "verify" if (Path.home() / "agent-skills.installed").exists() else "install"
-        print("  up to date: x" if done.exists() else f"  copy: {repo}/{phase}")
+        clean = done.exists() and os.environ.get("EDIT") != repo
+        print("  up to date: x" if clean else f"  copy: {repo} -> {done}")
 else:
     assert sys.argv[1:] == args
     if os.environ.get("FAIL") == repo:
@@ -1539,13 +1607,25 @@ else:
         self.git(cwd, "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
                  "commit", "-qm", "installer")
 
-    def update(self, ok=True, **env):
-        result = subprocess.run([self.scripts / "update-skills", A], env=self.env | env,
-                                text=True, capture_output=True, timeout=15)
+    def update(self, ok=True, mode="update", policy="repair", minimum=None, **env):
+        targets = {src: self.git(self.home / (src + ".git"), "rev-parse", "HEAD")
+                   for src in self.sources}
+        if env.get("STALE"):
+            targets[self.sources[-1]] = "1" * 40
+        result = subprocess.run(["bash", SCRIPTS / "skills.sh", mode, policy,
+                                 minimum or targets[self.sources[-1]],
+                                 *(f"{src}={tip}" for src, tip in targets.items())],
+                                env=self.env | env, text=True, capture_output=True, timeout=15)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
-        return result.stderr
+        return result.stdout + result.stderr
 
     def test_fast_forward_repeat_and_provision(self):
+        before = [self.git(path, "rev-parse", "HEAD") for path in (self.first, self.second)]
+        preview = self.update(mode="check", policy="protect")
+        self.assertIn("changed", preview.splitlines())
+        self.assertFalse((self.home / "fetches").exists())
+        self.assertEqual([self.git(path, "rev-parse", "HEAD")
+                          for path in (self.first, self.second)], before)
         self.update()
         self.update()
         self.assertNotEqual(self.git(self.first, "rev-parse", "HEAD"),
@@ -1555,15 +1635,12 @@ else:
             tip = self.git(self.home / (source + ".git"), "rev-parse", "HEAD")
             self.assertEqual(self.git(repo, "rev-parse", "HEAD"), tip)
             self.assertEqual(self.git(repo, "rev-parse", "origin/main"), tip)
-        for mode in ("check", "apply"):
-            result = subprocess.run(["bash", SCRIPTS / "skills.sh", mode, *self.sources],
-                                    env=self.env, check=True, text=True, capture_output=True)
-            self.assertNotIn("changed", result.stdout)
+        for mode in ("check", "update"):
+            self.assertNotIn("changed", self.update(mode=mode, policy="protect"))
         self.assertEqual(self.log.read_text().splitlines(), ["llm-skills", "agent-skills"])
 
     def test_preflight_precedes_fetch(self):
         import fcntl
-        self.update(False, FAIL_VERIFY="1")
         lock = os.open(self.base, os.O_RDONLY)
         try:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -1623,6 +1700,7 @@ else:
                              self.git(repo, "rev-parse", "HEAD"))
         self.commit(self.second, "local")
         local = self.git(self.second, "rev-parse", "HEAD")
+        self.assertIn("match origin/main", self.update(False, mode="check", policy="protect"))
         self.assertIn("Cannot fast-forward", self.update(False))
         self.assertEqual(self.git(self.first, "rev-parse", "HEAD"), before)
         self.assertEqual(self.git(self.second, "rev-parse", "HEAD"), local)
@@ -1664,6 +1742,7 @@ else:
 
     def test_missing_preview_or_filter_error(self):
         self.assertIn("Missing file report", self.update(False, EMPTY="llm-skills"))
+        self.assertIn("Missing file report", self.update(False, mode="check", EMPTY="llm-skills"))
         self.assertIn("Missing file report", self.update(False, UNEXPECTED="llm-skills"))
         grep = self.home / "grep"
         grep.write_text("#!/usr/bin/env bash\nexit 2\n")
@@ -1677,13 +1756,14 @@ else:
         self.assertEqual(self.log.read_text().splitlines(),
                          ["llm-skills", "agent-skills", "llm-skills"])
 
-    def listener_fixture(self):
+    def listener_fixture(self, missing=None):
         import hashlib
         import tarfile
 
         self.root = self.base.parent / "zulip-mention-listener"
         self.current = self.root / "current"
-        self.target = self.root / "0.3.1"
+        self.version = "1.3.1"
+        self.target = self.root / self.version
         (self.root / "0.3.0").mkdir(parents=True)
         self.current.symlink_to("0.3.0")
         release = self.home / "release"
@@ -1697,57 +1777,45 @@ if [[ "$0" == */current/* ]]; then
 fi
 """)
         binary.chmod(0o755)
+        for name in ("bin/zulip-codex", ".claude-plugin/plugin.json", "hooks/hooks.json",
+                     "monitors/monitors.json"):
+            if name != missing:
+                path = release / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text("{}")
+                if name == "bin/zulip-codex":
+                    path.chmod(0o755)
         archive = self.home / "archive"
         with tarfile.open(archive, "w:gz") as tar:
             tar.add(release, arcname=self.root.name)
-        guest = self.scripts / "listener.py"
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        guest.write_text(guest.read_text().replace(
-            "a11d0dd9775a1e3b6e4beb818cd53d9430675287c8c78117ab9d234ea7a35104", digest))
-        for name, script in {
-            "ps": """
-                [[ "$*" == "-u $(id -u) -o comm=" ]] || exit 2
-                if [[ $PS_EMPTY ]]; then exit 0; fi
-                echo bash
-                echo bash >> "$HOME/calls"
-                if [[ $PS_FAIL ]]; then exit 1; fi
-                if [[ $(wc -l < "$HOME/calls") == "${AT:-1}" ]]; then
-                    echo "${CLIENT:-bash}"
-                else
-                    echo bash
-                fi
-            """,
-            "curl": """
-                [[ "${!#}" == https://github.com/SeanTAllen/zulip-mention-listener/releases/download/0.3.1/zulip-mention-listener-0.3.1-linux-x64-musl.tar.gz ]]
-                cp "$HOME/archive" "${@: -2:1}"
-            """,
-        }.items():
-            tool = self.home / name
-            tool.write_text("#!/usr/bin/env bash\nset -e\n" + script)
-            tool.chmod(0o755)
-        origin = self.home / "SeanTAllen/agent-skills.git"
-        skills = self.scripts / "skills.sh"
-        self.minimum = self.git(origin, "rev-parse", "HEAD")
-        skills.write_text(skills.read_text().replace(
-            "706dd6801ff78b8c8f2e98a778b419691a50de27", self.minimum))
+        self.digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        tool = self.home / "curl"
+        tool.write_text("""#!/usr/bin/env bash
+set -e
+[[ "${!#}" == https://github.com/SeanTAllen/zulip-mention-listener/releases/download/1.3.1/zulip-mention-listener-1.3.1-linux-x64-musl.tar.gz ]]
+cp "$HOME/archive" "${@: -2:1}"
+""")
+        tool.chmod(0o755)
 
-    def rollout(self, ok=True, target=A, **env):
-        (self.home / "calls").write_text("")
-        result = subprocess.run(
-            [self.scripts / "update-skills", "--with-listener", target],
-            env=self.env | env, text=True, capture_output=True, timeout=15)
+    def listener(self, action, arg, **env):
+        return subprocess.run(["python3", SCRIPTS / "listener.py", action, self.version, arg],
+                              env=self.env | env, text=True, capture_output=True, timeout=15)
+
+    def rollout(self, ok=True, **env):
+        result = self.listener("prepare", self.digest, **env)
+        if result.returncode == 0:
+            result = self.listener("activate", result.stdout.splitlines()[-1], **env)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
     def test_listener_upgrade_and_repeat(self):
         self.listener_fixture()
-        self.assertIn(f"{A} updated", self.rollout())
-        self.assertEqual(os.readlink(self.current), "0.3.1")
+        self.assertIn("changed", self.rollout())
+        self.assertEqual(os.readlink(self.current), self.version)
         self.assertTrue((self.root / "0.3.0").is_dir())
         link = self.current.lstat()
-        self.assertIn(f"{A} already current", self.rollout())
+        self.assertNotIn("changed", self.rollout())
         self.assertEqual(self.current.lstat().st_ctime_ns, link.st_ctime_ns)
-        self.assertEqual(self.log.read_text().splitlines(), ["llm-skills", "agent-skills"])
         self.rollout(False, FAIL_ACTIVE="1")
         self.assertEqual(self.current.lstat().st_ctime_ns, link.st_ctime_ns)
         mode = self.target.stat().st_mode
@@ -1762,22 +1830,27 @@ fi
         self.assertIn("differ", self.rollout(False))
         self.assertEqual(binary.read_text(), "edited")
 
-    def test_listener_requires_idle_verified_guest(self):
+    def test_listener_fresh_and_selection_change(self):
         self.listener_fixture()
-        self.rollout(False, FAIL_VERIFY="1")
-        self.assertFalse((self.home / "calls").read_text())
-        self.assertNotIn("deferred", self.rollout(False, PS_FAIL="1"))
-        self.assertIn("Cannot determine", self.rollout(False, PS_EMPTY="1"))
-        for name in ["codex", "claude", "agy", "zulip-mention-l"]:
-            self.assertIn(f"Retry when idle: {A}", self.rollout(False, CLIENT=name))
-        self.assertFalse((self.home / "fetches").exists())
+        self.current.unlink()
+        preview = self.listener("check", self.digest)
+        self.assertEqual(preview.stdout.splitlines(), ["changed", "none"])
         self.assertFalse(self.target.exists())
-        self.assertIn("deferred", self.rollout(False, CLIENT="claude", AT="2"))
-        self.assertFalse(self.log.exists())
-        self.assertIn("Skills verified", self.rollout(False, CLIENT="agy", AT="3"))
-        self.assertTrue(self.log.exists())
+        self.assertIn("Restored listener none", self.rollout(False, FAIL_ACTIVE="1"))
+        self.assertFalse(self.current.is_symlink())
+        self.rollout()
+        self.assertIn("selection changed", self.listener("activate", "none").stderr)
+
+    def test_listener_incomplete_release(self):
+        self.listener_fixture(missing="hooks/hooks.json")
+        self.assertIn("Missing Claude plugin", self.rollout(False))
         self.assertEqual(os.readlink(self.current), "0.3.0")
-        self.assertIn("updated", self.rollout())
+        self.assertFalse(self.target.exists())
+
+    def test_listener_missing_codex(self):
+        self.listener_fixture(missing="bin/zulip-codex")
+        self.assertIn("Missing executable", self.rollout(False))
+        self.assertFalse(self.target.exists())
 
     def test_listener_preflight(self):
         self.listener_fixture()
@@ -1785,8 +1858,8 @@ fi
         self.assertIn("Unexpected link", self.rollout(False))
         self.target.unlink()
         self.current.unlink()
-        (self.root / "0.4.0").mkdir()
-        self.current.symlink_to("0.4.0")
+        (self.root / "2.0.0").mkdir()
+        self.current.symlink_to("2.0.0")
         self.assertIn("Unexpected listener", self.rollout(False))
         self.current.unlink()
         self.current.symlink_to("0.3.0")
@@ -1802,68 +1875,37 @@ fi
         self.assertFalse((self.second / "new-file").exists())
         self.assertFalse(self.log.exists())
 
-    def test_listener_requires_matching_skills(self):
-        self.listener_fixture()
-        skills = self.scripts / "skills.sh"
-        original = skills.read_text()
-        skills.write_text(original.replace(self.minimum, "0" * 40))
-        self.assertIn("Cannot verify agent-skills", self.rollout(False))
-        skills.write_text(original)
-        self.rollout()
-        (self.home / "agent-skills.installed").unlink()
-        self.assertIn("pending changes", self.rollout(False))
-        self.assertEqual(self.log.read_text().splitlines(), ["llm-skills", "agent-skills"])
+    def test_minimum_skill_revision(self):
+        self.assertIn("Cannot verify agent-skills", self.update(False, minimum="0" * 40))
+        self.assertFalse(self.log.exists())
+        minimum = self.git(self.second, "rev-parse", "HEAD")
+        self.update(minimum=minimum, policy="protect")
+        self.update(minimum=minimum, policy="protect")
 
-    def test_listener_install_failure(self):
-        self.listener_fixture()
-        self.assertIn("copy: agent-skills/install", self.rollout(False, FAIL="agent-skills"))
-        self.assertEqual(os.readlink(self.current), "0.3.0")
+    def test_protect_local_skill_edits(self):
+        self.update()
+        def heads():
+            return [self.git(path, "rev-parse", "HEAD") for path in (self.first, self.second)]
+
+        before = heads()
+        for source in self.sources:
+            repo = self.home / (source + ".git")
+            self.commit(repo, (repo / "install.py").read_text() + "\n")
+        local = self.home / "agent-skills.installed"
+        local.write_text("edit")
+        self.assertIn("Check local changes", self.update(False, policy="protect", EDIT="agent-skills"))
+        self.assertEqual(local.read_text(), "edit")
+        self.assertEqual(heads(), before)
+        local.unlink()
+        self.update(policy="protect")
+        self.assertTrue(local.exists())
 
     def test_listener_rollback(self):
         self.listener_fixture()
         self.assertIn("Restored listener 0.3.0", self.rollout(False, FAIL_ACTIVE="1"))
         self.assertEqual(os.readlink(self.current), "0.3.0")
-        self.assertIn("updated", self.rollout())
-        self.assertEqual(os.readlink(self.current), "0.3.1")
-
-    def test_listener_fleet_results(self):
-        self.listener_fixture()
-        key = (self.home / ".ssh/key.pub").read_text()
-        with (self.home / ".ssh/known_hosts").open("a") as pins:
-            for name in [SLOT, X1 + "a", X1 + "b", B]:
-                pins.write(f"{name} {key}")
-        (self.home / "ssh").write_text("""#!/usr/bin/env bash
-case ${@: -2:1} in
-    sean@agent-host-1a) echo busy; exit 75 ;;
-    sean@agent-host-2a) exit 255 ;;
-    sean@agent-host-2b) exit 75 ;;
-    sean@agent-host-4a) echo updated ;;
-    sean@agent-host-4b) echo 'already current' ;;
-esac
-""")
-        report = self.rollout(False, "all")
-        self.assertIn("Retry when idle: agent-host-1a", report)
-        self.assertIn("Failed guests: agent-host-2a, agent-host-2b", report)
-        self.assertIn(f"{A} updated", report)
-        self.assertIn(f"{B} already current", report)
-
-    def test_listener_upgrade_with_newer_skills(self):
-        self.listener_fixture()
-        self.rollout()
-        original = self.current.lstat()
-        repo = self.home / "SeanTAllen/agent-skills.git"
-        self.commit(repo, (repo / "install.py").read_text() + "\n")
-        self.assertIn(f"{A} updated", self.rollout())
-        self.assertEqual(self.current.lstat().st_ctime_ns, original.st_ctime_ns)
-        self.assertIn(f"{A} already current", self.rollout())
-
-    def test_listener_verify_before_activation(self):
-        self.listener_fixture()
-        report = self.rollout(False, UNDO_FIRST="1")
-        self.assertIn("llm-skills still has pending changes", report)
-        self.assertIn("copy: llm-skills/verify", report)
-        self.assertEqual(self.log.read_text().splitlines(), ["llm-skills", "agent-skills"])
-        self.assertEqual(os.readlink(self.current), "0.3.0")
+        self.assertIn("changed", self.rollout())
+        self.assertEqual(os.readlink(self.current), self.version)
 
     def test_listener_interrupted_activation(self):
         self.listener_fixture()

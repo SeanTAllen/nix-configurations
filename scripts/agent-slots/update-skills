@@ -1,106 +1,18 @@
 #!/usr/bin/env python3
-"""Update the managed Pony skills on one enrolled guest or all guests."""
+"""Apply just the Ansible skill update to enrolled Pony guests."""
 
 import argparse
-import os
-from pathlib import Path
-import re
-import shlex
 import subprocess
 import sys
-import tempfile
 
 sys.dont_write_bytecode = True
 import guest
 
-HERE = Path(__file__).resolve().parent
-SOURCES = ("ponylang/llm-skills", "SeanTAllen/agent-skills")
-
-
-def revision(source):
-    url = f"https://github.com/{source}.git"
-    # The workstation can rewrite public GitHub URLs to personal SSH aliases.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
-               GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="https")
-    result = subprocess.run(
-        ["git", "ls-remote", "--exit-code", url, "refs/heads/main"],
-        cwd="/", env=env,
-        capture_output=True, text=True, timeout=30,
-    )
-    match = re.fullmatch(r"([0-9a-f]{40})\trefs/heads/main\n", result.stdout)
-    if result.returncode or not match:
-        sys.exit(f"Cannot determine the main revision of {source}")
-    return match[1]
-
-
-def update(slot, revisions, listener):
-    with tempfile.TemporaryDirectory() as directory:
-        pins = Path(directory) / "pin"
-        pins.write_text(guest.entry(slot, guest.pin(slot)))
-        verify = shlex.join(["bash", "-c", (HERE / "verify.sh").read_text(),
-                             "bash", slot])
-        options = ["--with-listener", (HERE / "listener.py").read_text()] if listener else []
-        install = shlex.join(["timeout", "-k", "10s", "240s", "bash", "-c",
-                              (HERE / "skills.sh").read_text(),
-                              "bash", "update", *options, *revisions])
-        result = subprocess.run(
-            ["ssh", *guest.ssh_options(pins), "-oConnectTimeout=10", "-n",
-             f"sean@{slot}", f"{verify} >/dev/null && {install}"],
-            timeout=300, stdout=subprocess.PIPE if listener else None, text=True,
-        )
-        status = result.stdout.splitlines() if listener else []
-        if result.returncode == 75 and status[-1:] == ["busy"]:
-            return "deferred"
-        if result.returncode and result.stdout:
-            print(result.stdout, file=sys.stderr, end="")
-        if result.returncode == 124:
-            raise RuntimeError("Guest update timed out. Check the guest before retrying.")
-        if result.returncode:
-            raise RuntimeError(f"SSH or guest command exited {result.returncode}")
-
-        if not listener:
-            return "up to date"
-        if not status or status[-1] not in ("updated", "already current"):
-            raise RuntimeError("Missing listener verification result")
-        return status[-1]
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=["all", *guest.HOSTS])
-    parser.add_argument("--with-listener", action="store_true",
-                        help="also update the Zulip listener on idle guests")
-    args = parser.parse_args()
-    target = args.target
-    revisions = [f"{source}={revision(source)}" for source in SOURCES]
-    print(*revisions, sep="\n", flush=True)
-    failures = []
-    deferred = []
-    for slot in guest.HOSTS if target == "all" else [target]:
-        print(f"Updating {slot}", flush=True)
-        try:
-            status = update(slot, revisions, args.with_listener)
-        except subprocess.TimeoutExpired:
-            print(f"{slot} timed out. Check the guest before retrying.", file=sys.stderr)
-        except (OSError, subprocess.CalledProcessError, RuntimeError, ValueError) as error:
-            print(f"{slot} failed: {error}", file=sys.stderr)
-        else:
-            if status == "deferred":
-                deferred.append(slot)
-            print(f"{slot} {status}", flush=True)
-            continue
-        failures.append(slot)
-    if deferred:
-        print("Retry when idle: " + ", ".join(deferred), file=sys.stderr)
-    if failures:
-        sys.exit("Failed guests: " + ", ".join(failures))
-    if deferred:
-        sys.exit(1)
-
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=["all", *guest.HOSTS])
     try:
-        main()
+        guest.run(parser.parse_args().target)
     except (OSError, subprocess.TimeoutExpired) as error:
         sys.exit(str(error))

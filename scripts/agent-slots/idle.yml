@@ -1,0 +1,25 @@
+---
+- name: Check the guest user's running agents and listeners
+  ansible.builtin.command:
+    argv: [ps, -u, sean, -o, 'comm=']
+  check_mode: false
+  changed_when: false
+  register: clients
+  failed_when: clients.rc != 0 or not clients.stdout_lines
+
+- name: Defer this guest until its agents exit
+  when: clients.stdout_lines | select('match', '^(claude|codex|agy|zulip-)') | list | length > 0
+  block:
+    - name: Record the deferral on the controller
+      ansible.builtin.copy:
+        dest: "{{ controller_dir }}/busy"
+        content: "{{ inventory_hostname }}"
+        mode: "0600"
+      delegate_to: localhost
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      changed_when: false
+      check_mode: false
+
+    - name: Leave running agents alone
+      ansible.builtin.meta: end_host

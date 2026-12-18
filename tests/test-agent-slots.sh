@@ -13,7 +13,7 @@ for name in config pony-agent-known_hosts pony-agent-{github,homelab}{,.pub}; do
 done
 cp -R scripts/agent-slots "$dir/slot"
 # The NixOS test host has no /bin/bash. The real guest uses Debian.
-sed -i "s|executable: /bin/bash|executable: $(command -v bash)|" "$dir/slot/site.yml" "$dir/slot/skills.yml"
+sed -i "s|/bin/bash|$(command -v bash)|" "$dir/slot/site.yml" "$dir/slot/skills.yml"
 for script in tools.sh git-config.sh; do
   echo 'exit 1' > "$dir/slot/$script"
 done
@@ -310,35 +310,230 @@ grep -qx keep "$dir/home/.ssh/pony-agent-github"
 export GIT_ALLOW_PROTOCOL=file
 trap 'cat "$dir/log" >&2' ERR
 base=$HOME/.local/share/agent-sync
-for source in ponylang/llm-skills SeanTAllen/claude; do
-  repo="$base/${source#*/}"
+export REAL_GIT
+REAL_GIT=$(command -v git)
+mkdir "$dir/bin"
+export PATH="$dir/bin:$PATH"
+cat > "$dir/bin/git" <<'BASH'
+#!/usr/bin/env bash
+if [[ $1 == clone || $1 == ls-remote || $3 == fetch ]]; then
+  exec "$REAL_GIT" -c "url.file://$HOME/.insteadOf=https://github.com/" "$@"
+fi
+exec "$REAL_GIT" "$@"
+BASH
+cat > "$dir/bin/ps" <<'BASH'
+#!/usr/bin/env bash
+[[ "$*" == '-u sean -o comm=' ]] || exit 1
+echo probe >> "$HOME/probes"
+if [[ $(wc -l < "$HOME/probes") == "${AT:-1}" ]]; then
+  case $CLIENT in
+    empty) exit 0 ;;
+    failure) exit 1 ;;
+    *) echo "${CLIENT:-bash}" ;;
+  esac
+else
+  echo bash
+fi
+BASH
+cat > "$dir/bin/curl" <<'BASH'
+#!/usr/bin/env bash
+[[ ${!#} == */1.2.3/zulip-mention-listener-1.2.3-linux-x64-musl.tar.gz ]] || exit 2
+cp "$HOME/archive" "${@: -2:1}"
+BASH
+chmod +x "$dir/bin/"*
+for source in ponylang/llm-skills SeanTAllen/agent-skills; do
+  repo="$HOME/$source.git"
   git init -q -b main "$repo"
-  git -C "$repo" remote add origin "https://github.com/$source.git"
-  echo 'print("  up to date: fixture")' > "$repo/install.py"
+  cat > "$repo/install.py" <<'PY'
+from pathlib import Path
+import os, sys
+name = Path.cwd().name
+dest = Path.home() / (name + ".file")
+if "--dry-run" in sys.argv:
+    print("DRY RUN (no changes will be made)")
+    clean = dest.exists() and dest.read_text() == "installed"
+    print("  up to date: fixture" if clean else f"  copy: fixture -> {dest}")
+elif os.getenv("FAIL") == name:
+    sys.exit(1)
+else:
+    dest.write_text("installed")
+    if name == "agent-skills" and os.getenv("UNDO_FIRST"):
+        dest.with_name("llm-skills.file").unlink()
+PY
   git -C "$repo" add install.py
-  git -C "$repo" -c user.name=Test -c user.email=test@example.invalid commit -qm fixture
-  git -C "$repo" update-ref refs/remotes/origin/main HEAD
+  git -C "$repo" -c user.name=Test -c user.email=test@example.invalid commit -qm "$source"
 done
-cat > "$dir/test.yml" <<YAML
-- hosts: localhost
-  gather_facts: false
-  connection: local
-  vars:
-    mirrors: "$base"
-    skill_sources: "{{ (lookup('ansible.builtin.file', '$playbook') | from_yaml)[0].vars.skill_sources }}"
-  tasks:
-    - ansible.builtin.assert:
-        that:
-          - skill_sources == ['ponylang/llm-skills', 'SeanTAllen/agent-skills']
-    - ansible.builtin.import_tasks: $dir/slot/skills.yml
+llm=$(git -C "$HOME/ponylang/llm-skills.git" rev-parse HEAD)
+agent=$(git -C "$HOME/SeanTAllen/agent-skills.git" rev-parse HEAD)
+release=zulip-mention-listener
+mkdir -p "$HOME/$release/bin"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\ntest "$1" = --help\n' > "$HOME/$release/bin/$release"
+chmod +x "$HOME/$release/bin/$release"
+for tool in claude codex zulip-codex; do
+  cat > "$dir/bin/$tool" <<'BASH'
+#!/usr/bin/env bash
+if [[ ${0##*/} == claude && $1 == --plugin-dir && -v CODEX_THREAD_ID ]]; then exit 1; fi
+echo "${0##*/}${*:+ $*}" >> "$HOME/commands"
+BASH
+  chmod +x "$dir/bin/$tool"
+done
+mv "$dir/bin/zulip-codex" "$HOME/$release/bin/"
+for file in .claude-plugin/plugin.json hooks/hooks.json monitors/monitors.json; do
+  mkdir -p "$HOME/$release/${file%/*}"
+  echo '{}' > "$HOME/$release/$file"
+done
+tar -czf "$HOME/archive" -C "$HOME" "$release"
+digest=$(sha256sum "$HOME/archive")
+cat > "$dir/vars.yml" <<YAML
+home: "$HOME"
+controller_dir: "$dir/inputs"
+ansible_python_interpreter: "$(command -v python3)"
+listener_version: "1.2.3"
+listener_sha256: "${digest%% *}"
+agent_skills_minimum: "$agent"
+skill_revisions:
+  ponylang/llm-skills: "$llm"
+  SeanTAllen/agent-skills: "$agent"
 YAML
+sed -i "s/uid != 1000/uid != $(id -u)/g" "$dir/slot/site.yml"
+for script in verify.sh git-config.sh packages.sh tools.sh; do
+  echo 'exit 0' > "$dir/slot/$script"
+done
+cat > "$dir/slot/ssh.yml" <<'YAML'
+- name: Reject credential tasks on a skills-only run
+  ansible.builtin.fail:
+    msg: Reached the credential import during a skills-only update
+  when: skill_policy is defined
+YAML
+guest_play() {
+  : > "$HOME/probes"
+  ansible-playbook -i agent-host-4b, -c local "$dir/slot/site.yml" \
+    -e "@$dir/vars.yml" "$@" > "$dir/log" 2>&1
+}
+echo 'echo rejected-guest >&2; exit 1' > "$dir/slot/verify.sh"
+if guest_play -e skill_policy=repair --tags skills; then exit 1; fi
+grep -q rejected-guest "$dir/log"
+test ! -s "$HOME/probes"
+echo 'exit 0' > "$dir/slot/verify.sh"
+CLIENT=codex guest_play -e skill_policy=repair --tags skills
+grep -qx agent-host-4b "$dir/inputs/busy"
+unlink "$dir/inputs/busy"
+for client in failure empty; do
+  if CLIENT=$client guest_play; then exit 1; fi
+  grep -q 'running agents' "$dir/log"
+  test ! -e "$dir/inputs/busy"
+done
+for client in codex claude agy zulip-mention-l; do
+  CLIENT=$client guest_play
+  grep -qx agent-host-4b "$dir/inputs/busy"
+  unlink "$dir/inputs/busy"
+done
+if guest_play -e skill_policy=repair --tags skills; then exit 1; fi
+grep -q 'Install the declared skill' "$dir/log"
+root=$HOME/.local/share/$release
+test ! -e "$root"
+test ! -e "$base/agent-skills"
+guest_play --check
+test ! -e "$root"
+test ! -e "$base/agent-skills"
+guest_play
+test "$(readlink "$root/current")" = 1.2.3
+test -e "$HOME/agent-skills.file"
+launcher=$HOME/.config/zulip-listener.sh
+cmp "$launcher" scripts/agent-slots/zulip-listener.bash
+guest_play
+grep -q 'changed=0 ' "$dir/log"
 
-run_play --check
-grep -q 'changed=1 ' "$dir/log"
+mkdir "$root/1.0.0"
+ln -sfn 1.0.0 "$root/current"
+mv "$base/agent-skills" "$base/claude"
+git -C "$base/claude" remote set-url origin https://github.com/SeanTAllen/claude.git
+unlink "$launcher"
+cp scripts/agent-slots/zulip-listener.bash "$root/shell.bash"
+sed -i '1csource ~/.local/share/zulip-mention-listener/shell.bash' "$HOME/.bashrc"
+echo edited > "$root/shell.bash"
+if guest_play --check; then exit 1; fi
+grep -q 'Check the existing' "$dir/log"
+grep -qx edited "$root/shell.bash"
+cp scripts/agent-slots/zulip-listener.bash "$root/shell.bash"
+guest_play --check
 test ! -e "$base/agent-skills"
 test "$(git -C "$base/claude" remote get-url origin)" = https://github.com/SeanTAllen/claude.git
-run_play
+test "$(readlink "$root/current")" = 1.0.0
+test ! -e "$launcher"
+unlink "$HOME/agent-skills.file"
+CLIENT=claude AT=2 guest_play
+test ! -e "$HOME/agent-skills.file"
+unlink "$dir/inputs/busy"
+if FAIL=agent-skills guest_play; then exit 1; fi
+test "$(readlink "$root/current")" = 1.0.0
+if UNDO_FIRST=1 guest_play; then exit 1; fi
+grep -q 'pending changes' "$dir/log"
+test "$(readlink "$root/current")" = 1.0.0
+CLIENT=agy AT=3 guest_play
+test -e "$HOME/llm-skills.file"
+test "$(readlink "$root/current")" = 1.0.0
+unlink "$dir/inputs/busy"
+guest_play
 test ! -e "$base/claude"
 test "$(git -C "$base/agent-skills" remote get-url origin)" = https://github.com/SeanTAllen/agent-skills.git
-run_play
+test "$(readlink "$root/current")" = 1.2.3
+test -f "$root/shell.bash"
+test "$(grep -c zulip "$HOME/.bashrc")" = 1
+# shellcheck disable=SC2016
+for old in 'source "$HOME/.config/zulip-listener.sh"' \
+    'if [ -r "$HOME/.config/zulip-listener.sh" ]; then . "$HOME/.config/zulip-listener.sh"; fi'; do
+  sed -i '1d' "$HOME/.bashrc"
+  echo "$old" >> "$HOME/.bashrc"
+  guest_play
+  test "$(grep -c zulip "$HOME/.bashrc")" = 1
+  test "$(head -1 "$HOME/.bashrc")" = '. "$HOME/.config/zulip-listener.sh"'
+done
+echo edited > "$root/shell.bash"
+sed -i '1c[[ $- == *i* ]] || return' "$HOME/.bashrc"
+# shellcheck disable=SC2016
+printf '%s\n' '. "$HOME/.config/zulip-listener.sh"' '. "$HOME/.config/zulip-listener.sh"' >> "$HOME/.bashrc"
+guest_play
+grep -qx edited "$root/shell.bash"
+test "$(grep -c zulip "$HOME/.bashrc")" = 1
+bash -c 'source ~/.bashrc; [[ $(command -v zulip-mention-listener) == "$HOME/.local/share/zulip-mention-listener/current/bin/zulip-mention-listener" ]]'
+echo edited > "$HOME/llm-skills.file"
+for mode in --check ''; do
+  if guest_play ${mode:+"$mode"}; then exit 1; fi
+  grep -q 'Check local changes' "$dir/log"
+done
+grep -qx edited "$HOME/llm-skills.file"
+guest_play -e skill_policy=repair --tags skills
+grep -qx installed "$HOME/llm-skills.file"
+if grep -q 'Check the SSH directory' "$dir/log"; then exit 1; fi
+echo changed > "$launcher"
+if guest_play; then exit 1; fi
+grep -qx changed "$launcher"
+unlink "$launcher"
+guest_play -e skill_policy=repair --tags skills
+test ! -e "$launcher"
 grep -q 'changed=0 ' "$dir/log"
+guest_play
+cmp "$launcher" scripts/agent-slots/zulip-listener.bash
+guest_play
+grep -q 'changed=0 ' "$dir/log"
+terminal 'bash -i' <<'BASH'
+export CODEX_THREAD_ID=fixture
+codex
+codex resume 12345678-1234-1234-1234-123456789abc
+codex --help
+claude --continue
+claude --resume fixture-id
+claude --help
+exit $?
+BASH
+cat > "$dir/expected" <<EXPECTED
+zulip-codex
+zulip-codex resume 12345678-1234-1234-1234-123456789abc
+codex --help
+claude --plugin-dir $root/current --continue
+claude --plugin-dir $root/current --resume fixture-id
+claude --help
+EXPECTED
+cmp "$dir/expected" "$HOME/commands"

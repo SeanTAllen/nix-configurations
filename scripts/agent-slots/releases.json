@@ -1,0 +1,6 @@
+{
+  "listener_version": "0.3.1",
+  "listener_sha256": "a11d0dd9775a1e3b6e4beb818cd53d9430675287c8c78117ab9d234ea7a35104",
+  "agent_skills_minimum": "706dd6801ff78b8c8f2e98a778b419691a50de27",
+  "skill_sources": ["ponylang/llm-skills", "SeanTAllen/agent-skills"]
+}
