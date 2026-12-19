@@ -93,7 +93,10 @@ def run(target, *, prepare=None, check=False):
                 command = ["ansible-playbook", "-i", slot + ",", str(HERE / "site.yml"),
                            "-e", "controller_dir=" + directory,
                            "-e", json.dumps({"skill_revisions": revisions})]
-                if not prepare:
+                # An empty ANSIBLE_RUN_TAGS alone selects only the always tasks.
+                if prepare:
+                    command.extend(["--tags", "all"])
+                else:
                     command.extend(["-e", "skill_policy=repair", "--tags", "skills"])
                 if check:
                     command.append("--check")

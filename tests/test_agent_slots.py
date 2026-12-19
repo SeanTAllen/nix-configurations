@@ -134,7 +134,7 @@ class Provision(unittest.TestCase):
             test -z "$ANSIBLE_RUN_TAGS$ANSIBLE_SKIP_TAGS"
             test "$ANSIBLE_INVENTORY_ENABLED" = host_list
             test "$ANSIBLE_INVENTORY_UNPARSED_FAILED" = True
-            [[ "$*" != *"skill_policy=repair"* && "$*" != *"--tags"* ]]
+            [[ "$*" != *"skill_policy=repair"* && "$*" == *"--tags all"* ]]
             for option in $ANSIBLE_SSH_ARGS; do
                 if [[ $option == -oUserKnownHostsFile=* ]]; then
                     cp "${option#*=}" "$HOME/guest.pin"

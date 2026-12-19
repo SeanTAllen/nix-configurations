@@ -8,6 +8,37 @@ mkdir -m 700 "$dir/home" "$dir/home/.ssh" "$dir/inputs"
 export HOME="$dir/home" GIT_CONFIG_GLOBAL="$dir/home/.gitconfig"
 playbook=$PWD/scripts/agent-slots/site.yml
 ansible-playbook --syntax-check -i agent-host-4b, "$playbook"
+
+printf '[tags]\nrun = all\nskip = always,skills\n' > "$dir/tags.cfg"
+ANSIBLE_CONFIG="$dir/tags.cfg" PYTHONPATH="$PWD/scripts/agent-slots" python3 -B - <<'PY'
+import os
+import subprocess
+import guest
+
+guest.pin = lambda slot: "fixture"
+guest.entry = lambda slot, key: ""
+guest.revision = lambda source: "1" * 40
+run = subprocess.run
+os.environ.update(ANSIBLE_RUN_TAGS="skills", ANSIBLE_SKIP_TAGS="always,skills")
+
+
+def list_tasks(command, **kwargs):
+    assert command[0] == "ansible-playbook"
+    result = run([*command, "--list-tasks"], text=True, stdout=subprocess.PIPE, **kwargs)
+    print(result.stdout)
+    assert "Verify the guest before sending credentials" in result.stdout
+    assert "Install the declared skill revisions" in result.stdout
+    for task in ("Install the two identities", "Activate the verified Zulip listener",
+                 "Create the guest workspace"):
+        assert (task in result.stdout) == full, task
+
+
+guest.subprocess.run = list_tasks
+for full, check in [(True, False), (True, True), (False, False)]:
+    prepare = (lambda slot, key, *args: key) if full else None
+    guest.run("agent-host-1a", prepare=prepare, check=check)
+PY
+
 for name in config pony-agent-known_hosts pony-agent-{github,homelab}{,.pub}; do
   echo "private-fixture-$name" > "$dir/inputs/$name"
 done
