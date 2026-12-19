@@ -1,0 +1,19 @@
+---
+- name: Install the Zulip shell functions
+  ansible.builtin.copy:
+    src: zulip-listener.bash
+    dest: "{{ home }}/.config/zulip-listener.sh"
+    mode: '0600'
+  when: not ansible_check_mode or config_dir.stat.exists
+
+- name: Remove the manual launcher lines
+  ansible.builtin.replace:
+    path: "{{ home }}/.bashrc"
+    regexp: >-
+      ^(?:(?!\A)\. "\$HOME/\.config/zulip-listener\.sh"|source ~/\.local/share/zulip-mention-listener/shell\.bash|source "\$HOME/\.config/zulip-listener\.sh"|if \[ -r "\$HOME/\.config/zulip-listener\.sh" \]; then \. "\$HOME/\.config/zulip-listener\.sh"; fi)$\n?
+
+- name: Load the launcher before the noninteractive Bash return
+  ansible.builtin.lineinfile:
+    path: "{{ home }}/.bashrc"
+    insertbefore: BOF
+    line: '. "$HOME/.config/zulip-listener.sh"'

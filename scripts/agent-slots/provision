@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Provision one named Incus guest from the controller."""
+"""Apply the Pony configuration to one guest or all enrolled guests."""
 
 import argparse
 import os
@@ -9,7 +9,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 
 sys.dont_write_bytecode = True
 import guest
@@ -85,38 +84,34 @@ def prepare_keys(work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("slot", choices=guest.HOSTS)
+    parser.add_argument("slot", choices=["all", *guest.HOSTS])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="preview an enrolled guest")
     mode.add_argument("--guest", action="store_true", help="skip the host bootstrap")
     args = parser.parse_args()
-    for tool in ("ssh", "ssh-keygen", "sops", "ansible-playbook"):
+    enrolled = args.guest or args.check
+    if args.slot == "all" and not enrolled:
+        parser.error("Use --guest or --check with all")
+    for tool in ("git", "ssh", "ssh-keygen", "sops", "ansible-playbook"):
         if not shutil.which(tool):
             sys.exit(f"Install {tool} on the controller")
     os.umask(0o077)
-    key = guest.pin(args.slot)
-    if not key and (args.check or args.guest or args.slot == "agent-host-4a"):
-        sys.exit(f"Missing trusted SSH key for {args.slot}")
-    with tempfile.TemporaryDirectory(dir="/dev/shm") as directory:
-        work = Path(directory)
-        pins = work / "pin"
-        ssh_args = guest.ssh_options(pins)
+
+    def prepare(slot, key, work, pins, options):
+        if not key and (enrolled or slot == "agent-host-4a"):
+            raise ValueError(f"Missing trusted SSH key for {slot}")
         shutil.copyfile(HERE / "ssh_config", work / "config")
         (work / "pony-agent-known_hosts").write_text("".join(guest.entry(h, guest.pin(h)) for h in DESTINATIONS))
-        if not (args.guest or args.check):
-            key = bootstrap(args.slot, key, pins, ssh_args)
-        pins.write_text(guest.entry(args.slot, key))
+        if not enrolled:
+            key = bootstrap(slot, key, pins, options)
         prepare_keys(work)
-        command = ["ansible-playbook", "-i", args.slot + ",", str(HERE / "site.yml"),
-                   "-e", "controller_dir=" + directory]
-        if args.check:
-            command.append("--check")
-        env = dict(os.environ, ANSIBLE_SSH_ARGS=shlex.join(ssh_args), ANSIBLE_HOST_KEY_CHECKING="True")
-        subprocess.run(command, env=env, check=True)
+        return key
+
+    guest.run(args.slot, prepare=prepare, check=args.check)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, subprocess.TimeoutExpired, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

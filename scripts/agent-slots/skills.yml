@@ -19,10 +19,20 @@
   environment:
     GIT_TERMINAL_PROMPT: '0'
 
-- name: Install the Pony profile and skills for all three CLIs
+- name: Check for sessions before the skill update
+  ansible.builtin.import_tasks: idle.yml
+
+- name: Install the declared skill revisions for all three CLIs
+  tags: skills
   ansible.builtin.script:
-    cmd: "skills.sh {{ 'check' if ansible_check_mode else 'apply' }} {{ skill_sources | join(' ') }}"
-    executable: /bin/bash
+    cmd: >-
+      skills.sh {{ 'check' if ansible_check_mode else 'update' }}
+      {{ skill_policy | default('protect') | quote }}
+      {{ agent_skills_minimum | quote }}
+      {% for source in skill_sources %}
+      {{ (source ~ '=' ~ skill_revisions[source]) | quote }}
+      {% endfor %}
+    executable: timeout -k 10s 240s /bin/bash
   check_mode: false
   register: skills
   changed_when: "'changed' in skills.stdout_lines"

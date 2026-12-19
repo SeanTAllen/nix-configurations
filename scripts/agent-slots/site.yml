@@ -3,15 +3,14 @@
   hosts: all
   gather_facts: false
   remote_user: sean
+  vars_files: [releases.json]
   vars:
     ansible_python_interpreter: /usr/bin/python3
     home: /home/sean
-    skill_sources:
-      - ponylang/llm-skills
-      - SeanTAllen/agent-skills
     mirrors: "{{ home }}/.local/share/agent-sync"
   tasks:
     - name: Require one slot and the controller's verified inputs
+      tags: always
       ansible.builtin.assert:
         that:
           - ansible_play_hosts_all | length == 1
@@ -19,8 +18,20 @@
           - controller_dir is defined
 
     - name: Verify the guest before sending credentials
+      tags: always
       ansible.builtin.script:
         cmd: "verify.sh {{ inventory_hostname }}"
+        executable: /bin/bash
+      check_mode: false
+      changed_when: false
+
+    - name: Check for active sessions before making changes
+      ansible.builtin.import_tasks: idle.yml
+      tags: always
+
+    - name: Check for missing Debian packages
+      ansible.builtin.script:
+        cmd: "packages.sh --check {{ inventory_hostname }}"
         executable: /bin/bash
       check_mode: false
       changed_when: false
@@ -36,6 +47,40 @@
 
     - name: Prepare the user configuration directory
       ansible.builtin.import_tasks: config.yml
+
+    - name: Check the Bash startup file
+      ansible.builtin.stat:
+        path: "{{ home }}/.bashrc"
+      register: bashrc
+      failed_when: not bashrc.stat.isreg or bashrc.stat.nlink != 1 or bashrc.stat.uid != 1000
+
+    - name: Identify guests that load the old launcher
+      ansible.builtin.command:
+        argv: [grep, -Fxq, 'source ~/.local/share/zulip-mention-listener/shell.bash', "{{ home }}/.bashrc"]
+      check_mode: false
+      changed_when: false
+      register: old_launcher
+      failed_when: old_launcher.rc not in [0, 1]
+
+    - name: Check the Bash launcher
+      ansible.builtin.stat:
+        path: "{{ home }}/{{ item }}"
+        checksum_algorithm: sha256
+      loop: "{{ ['.config/zulip-listener.sh'] + (['.local/share/zulip-mention-listener/shell.bash'] if old_launcher.rc == 0 else []) }}"
+      register: launchers
+
+    - name: Preserve a locally edited Bash launcher
+      ansible.builtin.assert:
+        that:
+          - launcher.stat.isreg
+          - launcher.stat.nlink == 1
+          - launcher.stat.checksum == lookup('ansible.builtin.file', 'zulip-listener.bash', rstrip=false) | hash('sha256')
+        fail_msg: "Check the existing {{ home }}/{{ launcher.item }} before applying."
+      loop: "{{ launchers.results }}"
+      loop_control:
+        loop_var: launcher
+        label: "{{ launcher.item }}"
+      when: launcher.stat.exists
 
     - name: Set the Pony Git identity and initial branch
       ansible.builtin.script:
@@ -60,8 +105,35 @@
       changed_when: "'changed' in tools.stdout_lines"
       timeout: 900
 
+    - name: Stage the declared Zulip listener
+      ansible.builtin.script:
+        cmd: >-
+          listener.py {{ 'check' if ansible_check_mode else 'prepare' }}
+          {{ listener_version | quote }} {{ listener_sha256 | quote }}
+        executable: python3
+      check_mode: false
+      register: staged
+      changed_when: "'changed' in staged.stdout_lines"
+      timeout: 120
+
     - name: Set up the managed skill checkouts
       ansible.builtin.import_tasks: skills.yml
+
+    - name: Check for new sessions before switching the listener
+      ansible.builtin.import_tasks: idle.yml
+
+    - name: Activate the verified Zulip listener
+      ansible.builtin.script:
+        cmd: >-
+          listener.py activate {{ listener_version | quote }}
+          {{ staged.stdout_lines | last | quote }}
+        executable: python3
+      register: activation
+      changed_when: "'changed' in activation.stdout_lines"
+      when: not ansible_check_mode
+
+    - name: Install the Bash launcher
+      ansible.builtin.import_tasks: launcher.yml
 
     - name: Create the guest workspace
       ansible.builtin.script:

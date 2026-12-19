@@ -1,6 +1,6 @@
 # Provision a Pony agent guest
 
-Run `scripts/agent-slots/provision` on the Linux workstation that holds the admin SSH key. Choose one idle guest.
+Run `scripts/agent-slots/provision` on the Linux workstation that holds the admin SSH key. Choose one idle guest for initial setup.
 
 | Host | Guest names |
 | --- | --- |
@@ -12,7 +12,7 @@ Each guest can use 24 GiB. The ThinkPad has 30 GiB of usable RAM and the MS-A2 h
 
 ## Prepare the workstation
 
-Install Python 3, Ansible Core 2.21, OpenSSH and SOPS. The workstation needs a writable, memory-backed `/dev/shm`. Make sure its default SSH identity can log in as `sean` on the host. The launcher ignores SSH config files.
+Install Git, Python 3, Ansible Core 2.21, OpenSSH and SOPS. The workstation needs a writable, memory-backed `/dev/shm`. Make sure its default SSH identity can log in as `sean` on the host. The launcher ignores SSH config files.
 
 Verify the ED25519 host keys in `~/.ssh/known_hosts` against trusted fingerprints. All modes need one entry per name for `github.com`, `pony-macos-air`, `pony-windows`, `perf-tester`, `pony-rpi4-32` and `pony-rpi4-64`.
 
@@ -67,7 +67,7 @@ The workspace step keeps existing branches and local changes. It never pulls upd
 
 ## Jump to a repository
 
-Run full provisioning on each existing guest to install `bash-completion`, `zoxide` and `fzf`. The `--guest` option skips Debian packages. Open a new interactive Bash terminal on the guest.
+Run full provisioning on each existing guest to install `bash-completion`, `zoxide` and `fzf`. The `--guest` option checks Debian packages. Only full provisioning installs them. Open a new interactive Bash terminal on the guest.
 
 - Use `z ponyc` to jump to `~/code/ponylang/ponyc`.
 - Use `zi pony` to choose from matching directories with `fzf`.
@@ -75,42 +75,42 @@ Run full provisioning on each existing guest to install `bash-completion`, `zoxi
 
 The workspace step adds the working copies to zoxide once, so you can jump to a repository before your first visit. Later runs leave your rankings alone. Bash keeps its built-in `cd`. Provisioning adds no global `fzf` key bindings. Bash skips the shortcuts in noninteractive shells and `bash -c` commands.
 
-## Update skills on enrolled guests
+## Update enrolled guests
 
-Save any local edits to installed skills, instructions and managed settings first. An update can overwrite those edits even if both repositories already have the latest revisions.
-
-When all five guests are idle, run this command from the repository root on the Linux workstation.
+Run the same Ansible playbook for initial setup and routine updates. From the repository root on the workstation, preview the changes, then apply them.
 
 ```sh
-scripts/agent-slots/update-skills all
+scripts/agent-slots/provision --check all
+scripts/agent-slots/provision --guest all
 ```
 
-To update one guest or retry a failed update, use its name.
+Replace `all` with a guest name to check or update one guest. Both modes skip the privileged host steps. Each guest needs a verified SSH host key. The play checks the Debian package list. If packages are missing, run full provisioning for that guest.
 
-```sh
-scripts/agent-slots/update-skills agent-host-4b
-```
+Keep new sessions and other provisioning runs off the guest during an update. The play checks for Claude Code, Codex, Antigravity and Zulip listener processes before it changes the guest, before it updates skills and before it switches the listener. It defers busy guests. A session can start between checks. The play never stops a running agent or listener.
 
-Use Python 3, Git and OpenSSH on the workstation. Use the same SSH identity and verified guest keys as for provisioning. Each guest needs both managed checkouts under `~/.local/share/agent-sync`. If a checkout is missing or still named `claude`, run `scripts/agent-slots/provision --guest NAME` first. Keep provisioning and updates separate.
+The controller visits guests in sequence. It lists deferred and failed guests and exits with a nonzero status if any need attention. Ansible reports `changed=0` for a guest that needs no changes. Retry deferred guests when they are idle. After a failure, check the reported paths, save any local work and repeat the command. A late deferral or failure can leave some files updated.
 
-The command reads the latest `main` revision of each repository once. It contacts each selected guest in turn. On each guest, it checks both repositories before it fast-forwards either checkout. It runs the `llm-skills` installer first, then the `agent-skills` installer with the Pony profile. Both installers update skills for Claude Code, Codex and Antigravity. The `agent-skills` installer also updates instructions and settings. The command leaves working copies under `~/code` alone. It does not restart agents. Start a new session to load new instructions.
+### Listener and skills
 
-Both installer previews must report no pending changes for the guest to pass. If a guest fails, the command continues with the other guests. It lists failed guests and exits with a nonzero status. A failure can leave one or both checkouts or installations updated. Check the reported error, preserve any local work and retry. If the command reports that upstream `main` changed during an update of all guests, rerun `scripts/agent-slots/update-skills all` when all guests are idle.
+[releases.json](releases.json) declares the listener version, archive SHA-256 digest, minimum compatible `agent-skills` commit and skill sources. For a new release, update the version, digest and minimum commit. Keep both skill sources in the listed order. The controller reads each repository’s `main` revision once per command. If a branch moves during the run, repeat the command for all guests.
 
-## Check or configure an enrolled guest
+The preview checks executable paths, the selected listener version and the local skill revisions. It runs the installer previews for existing checkouts. Only the apply step downloads and verifies the listener, checks tool versions and fetches new skill revisions. A preview cannot predict changes inside an installer it has yet to fetch.
 
-To preview user configuration on an enrolled guest, then apply it, run these commands separately.
+Ansible stages the verified listener under `~/.local/share/zulip-mention-listener`. It checks an existing release against the archive before reuse and refuses a downgrade. It checks both skill repositories before it fast-forwards either checkout. It runs the `llm-skills` installer first, then the `agent-skills` installer with the Pony profile. Both configure Claude Code, Codex and Antigravity. Both installer previews must report no pending changes before Ansible switches the `current` link. If the activation check fails, it restores the previous selection. It keeps the old release directory.
 
-```sh
-scripts/agent-slots/provision --check agent-host-4a
-scripts/agent-slots/provision --guest agent-host-4a
-```
+Ansible installs [the launcher](zulip-listener.bash) in `~/.config/zulip-listener.sh` and loads it from `~/.bashrc`. It replaces the earlier manual startup lines and leaves the old `shell.bash` file in place. Open a new Bash session to load the functions. Each guest keeps its own logins and Zulip enrollment.
 
-Both modes skip the privileged host steps. They need a previously verified guest key. The preview checks for executable files. It runs the installer preview for `llm-skills` and `agent-skills` only when the corresponding checkout exists. Only the apply step runs the tools to check their versions.
+### Update only skills
+
+Use `scripts/agent-slots/update-skills NAME` or `scripts/agent-slots/update-skills all` to select only the Ansible skill update and guest checks. This command needs Python 3, Ansible Core, Git and OpenSSH on the workstation. It skips SOPS, SSH credential installation, checkout creation, migration and listener updates.
+
+**Save local edits first.** The normal guest play stops if an existing installer would replace local changes. The skills-only command can overwrite installed skills, instructions and managed settings. Use it to finish a partial installation after you check the differences. Then repeat the normal guest play. Neither command updates working copies under `~/code`.
+
+## Guest configuration details
 
 Zulip enrollment rejects `~/.config` if its mode includes group or other write permissions. Ansible creates a missing directory with mode `0700`. For an existing directory, the permission task removes only the group and other write bits. This task leaves the contents alone. Ansible stops if the path is a symbolic link, a file or a directory that belongs to another user.
 
-Ansible installs missing tools and clones missing installer copies from `main` into `~/.local/share/agent-sync`. It keeps existing tool versions and Git revisions. If `~/.local/share/agent-sync/claude` exists, Ansible updates its Git origin and renames the checkout to `agent-skills` without pulling changes. The preview reports the rename and skips the `agent-skills` installer until the new path exists.
+Ansible installs missing tools and clones missing installer copies from `main` into `~/.local/share/agent-sync`. It keeps existing tool versions. If `~/.local/share/agent-sync/claude` exists, Ansible updates its Git origin and renames the checkout to `agent-skills` before the skill update. The preview reports the rename and skips the `agent-skills` installer until the new path exists.
 
 Ansible stops before the rename if both paths exist or if the old checkout has an unexpected origin, local changes or a branch other than `main`. The commit must match the local `origin/main` reference.
 
@@ -131,7 +131,7 @@ If the first installation stops with a different version selected, move the conf
 ~/.local/share/ponyup/bin/ponyup update corral release 0.9.2
 ```
 
-The installers in `SeanTAllen/agent-skills` and `ponylang/llm-skills` define the shared settings and skills. Provisioning restores the values they manage. Make changes in the source repositories. Provisioning can overwrite edits you make on an individual guest.
+The installers in `SeanTAllen/agent-skills` and `ponylang/llm-skills` define the shared settings and skills. Provisioning restores missing files. It stops if the current installer reports edits to existing files. Make changes in the source repositories.
 
 Provisioning stops if an installer reports a path it would skip or if SSH files or Git settings conflict. Resolve the conflict on the guest before running the command again.
 
