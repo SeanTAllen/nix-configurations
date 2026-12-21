@@ -55,13 +55,13 @@ class BrowserHandoffTest(unittest.TestCase):
         self.add_profiles({"Profile 8": "Pony", "Profile 19": "Pony"})
         (self.profiles / "Profile 8/Preferences").unlink()
         self.assertEqual(self.request("Pony", b"https://example.invalid/\n"),
-                         b"Cannot identify the Pony Brave profile on Dolly.\n")
+                         b"Cannot identify the Pony Brave profile on the host.\n")
         self.assertFalse((self.config / "arguments").exists())
 
     def test_missing_profile_is_rejected(self):
         self.add_profiles({"Default": "Personal"})
         self.assertEqual(self.request("Pony", b"https://example.invalid/\n"),
-                         b"Cannot identify the Pony Brave profile on Dolly.\n")
+                         b"Cannot identify the Pony Brave profile on the host.\n")
         self.assertFalse((self.config / "arguments").exists())
 
     def test_malformed_requests_are_rejected_before_dispatch(self):

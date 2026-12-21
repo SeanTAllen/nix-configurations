@@ -30,12 +30,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - name: Evaluate Dolly, travel and VM configurations
+      - name: Evaluate Dolly and the X1 desktop
         run: |
-          for attribute in system.build.toplevel specialisation.travel.configuration.system.build.toplevel virtualisation.vmVariant.system.build.vm; do
-            nix eval --raw "$DOLLY.$attribute.drvPath"
-            echo
+          for host in dolly x1e; do
+            for attribute in system.build.toplevel virtualisation.vmVariant.system.build.vm; do
+              nix eval --raw ".#nixosConfigurations.$host.config.$attribute.drvPath"
+              echo
+            done
           done
+          nix eval --raw .#nixosConfigurations.x1e.config.specialisation.travel.configuration.system.build.toplevel.drvPath
+          bash tests/test-dolly-hardware.sh
       - name: Check agent hosts
         shell: bash
         run: |
@@ -98,7 +102,7 @@ jobs:
         run: |
           nix shell --impure --expr '
             let pkgs = (builtins.getFlake (toString ./.)).nixosConfigurations.dolly.pkgs;
-            in pkgs.python3.withPackages (ps: [ ps.pydantic-core ])
+            in pkgs.python3.withPackages (ps: [ ps.pydantic-core ps.pyyaml ])
           ' -c python3 -m unittest discover -s tests
           nix shell "$PACKAGES.age" "$PACKAGES.python3" -c bash -e <<'SH'
           python3 -m unittest discover -s scripts/brave-migration/tests

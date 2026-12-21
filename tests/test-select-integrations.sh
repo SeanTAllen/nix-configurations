@@ -9,7 +9,7 @@ git init -q -b main
 git config user.name "CI fixture"
 git config user.email "ci@example.invalid"
 git config commit.gpgSign false
-mkdir -p .github/ci .github/workflows hosts/x1e
+mkdir -p modules .github/ci .github/workflows hosts/dolly
 selector=.github/ci/select-integrations.sh
 cp "$root/$selector" "$selector"
 printf 'false\n' > enabled.nix
@@ -47,7 +47,7 @@ commit
 git merge -q --no-ff topic -m fixture
 expect HEAD^1 '["nightlies"]'
 
-touch hosts/x1e/configuration.nix hosts/x1e/dux-shortcut-labels.patch
+touch hosts/dolly/configuration.nix modules/dux-shortcut-labels.patch
 commit
 expect HEAD^ '[]'
 printf '3\n' > shared.nix

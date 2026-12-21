@@ -1,8 +1,14 @@
 let
   flake = builtins.getFlake (toString ../.);
-  dolly = flake.nixosConfigurations.dolly;
+  inherit (flake.nixosConfigurations) dolly x1e;
   inherit (dolly) pkgs;
-  vm = dolly.config.virtualisation.vmVariant;
+  excludesSecrets = vm:
+    !vm.dolly.zulip.enable && !(vm.sops.secrets ? zuliprc)
+    && !(vm.sops.secrets ? zuliprc-seans-agent-bot)
+    && !(vm.home-manager.users.sean.home.activation ? linkZulipFiles)
+    && !(vm.home-manager.users.sean.home.activation ? checkZulipFiles)
+    && !(vm.systemd.services ? pony-zulip)
+    && !(builtins.any (profile: profile.name == "pony-zulip") vm.virtualisation.incus.preseed.profiles);
   enabled = cfg: cfg.dolly.zulip.enable && cfg.sops.secrets ? zuliprc
     && cfg.sops.secrets ? zuliprc-seans-agent-bot;
   incusFixture = pkgs.writeShellScriptBin "incus" ''
@@ -37,13 +43,10 @@ assert productionProfile.devices.zulip == {
   required = "false";
   shift = "true";
 };
-assert enabled dolly.config.specialisation.travel.configuration;
-assert !vm.dolly.zulip.enable && !(vm.sops.secrets ? zuliprc)
-  && !(vm.sops.secrets ? zuliprc-seans-agent-bot)
-  && !(vm.home-manager.users.sean.home.activation ? linkZulipFiles)
-  && !(vm.home-manager.users.sean.home.activation ? checkZulipFiles)
-  && !(vm.systemd.services ? pony-zulip)
-  && !(builtins.any (profile: profile.name == "pony-zulip") vm.virtualisation.incus.preseed.profiles);
+assert enabled x1e.config;
+assert enabled x1e.config.specialisation.travel.configuration;
+assert excludesSecrets dolly.config.virtualisation.vmVariant;
+assert excludesSecrets x1e.config.virtualisation.vmVariant;
 pkgs.testers.runNixOSTest {
   name = "zulip-secrets";
   nodes.machine = { config, lib, ... }: {

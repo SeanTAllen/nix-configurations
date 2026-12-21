@@ -44,7 +44,7 @@ in
         jump home
         drop
       }
-      # Filter SSH separately because Dolly trusts the Incus bridge.
+      # Filter SSH separately because the firewall trusts the Incus bridge.
       chain input {
         type filter hook input priority filter - 5; policy accept;
         tcp dport { ${ports} } jump ssh

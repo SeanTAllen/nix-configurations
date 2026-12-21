@@ -46,14 +46,14 @@ def dispatch(name, niri, brave):
     try:
         directory = profile_directory(name)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return f"Cannot identify the {name} Brave profile on Dolly."
+        return f"Cannot identify the {name} Brave profile on the host."
     try:
         subprocess.run([niri, "msg", "action", "spawn", "--", brave,
                         f"--profile-directory={directory}", "--", url],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
-        return "Could not dispatch the link to Dolly's niri session."
+        return "Could not dispatch the link to the host's niri session."
     return "OK"
 
 
