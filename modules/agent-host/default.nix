@@ -2,6 +2,7 @@
 { lib, pkgs, ... }:
 let
   adminKey = lib.removeSuffix "\n" (builtins.readFile ./admin.pub);
+  dollyKey = lib.removeSuffix "\n" (builtins.readFile ./dolly.pub);
 in
 {
   imports = [
@@ -25,7 +26,7 @@ in
     isNormalUser = true;
     uid = 1000;
     extraGroups = [ "wheel" "networkmanager" ];
-    openssh.authorizedKeys.keys = [ adminKey ];
+    openssh.authorizedKeys.keys = [ adminKey dollyKey ];
   };
 
   networking.networkmanager.unmanaged = [ "interface-name:incusbr0" "interface-name:veth*" ];
