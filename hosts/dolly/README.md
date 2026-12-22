@@ -16,7 +16,21 @@ Push the red TrackPoint up, down, left, or right to scroll without holding a but
 
 ## Update Claude Code and Codex configuration
 
-Run `update-agent-config` on Dolly. Both `~/code/ponylang/llm-skills` and `~/code/seantallen/claude` must be clean and on `main`. The command updates and installs the public skills first, then the personal configuration with the Pony profile. Start a new agent session to use the changes.
+Keep clean checkouts of `~/code/ponylang/llm-skills` and `~/code/seantallen/agent-skills` on `main`. If you still use `~/code/seantallen/claude` for the personal checkout, you can keep that path. If both personal paths exist, `update-agent-config` stops before it pulls either repository.
+
+Before each update, run `git fetch origin main` and then `git merge-base --is-ancestor HEAD FETCH_HEAD` in each checkout. If either command fails, stop. Check for local commits before you continue.
+
+In the personal checkout, review the incoming settings with `git show FETCH_HEAD:codex/config.toml` and `git show FETCH_HEAD:claude/settings.json`. The updater pulls again, so the branch can change after your review.
+
+Back up settings you want to keep, including `~/.codex/config.toml` and `~/.claude/settings.json`. The installer detects the tools you use. It can replace these files, including permissions, project trust and model settings, without saving another backup.
+
+Run `update-agent-config` on Dolly. It updates and installs the public skills first, then the personal configuration with the Pony profile. Start a new agent session to use the changes.
+
+## Listen for Zulip messages in Codex
+
+Run `zulip-codex` for a new session or `zulip-codex resume UUID` for an existing session. Use the thread ID in place of `UUID`. Start a separate launcher for each thread. The listener stays with the original thread if you use `/new` or `/resume` inside Codex. Closing the terminal stops the listener. Plain `codex` starts without a listener.
+
+Follow the [listener instructions](https://github.com/SeanTAllen/zulip-mention-listener#start-listening) for enrollment. If the session already has a bot on another machine, [import its profile](https://github.com/SeanTAllen/zulip-mention-listener#move-a-session-bot-to-another-machine) before enrolling that session here.
 
 ## Zulip credentials
 

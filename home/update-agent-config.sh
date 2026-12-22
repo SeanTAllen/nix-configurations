@@ -12,7 +12,16 @@ if ! flock -n 9; then
 fi
 
 skills="$HOME/code/ponylang/llm-skills"
-personal="$HOME/code/seantallen/claude"
+personal="$HOME/code/seantallen/agent-skills"
+legacy="$HOME/code/seantallen/claude"
+if [[ -e "$legacy" || -L "$legacy" ]]; then
+  if [[ -e "$personal" || -L "$personal" ]]; then
+    echo "Keep only one personal checkout at $personal or $legacy." >&2
+    exit 1
+  fi
+  personal="$legacy"
+fi
+
 for repo in "$skills" "$personal"; do
   if [[ ! -e "$repo/.git" ]]; then
     echo "Missing Git checkout: $repo" >&2

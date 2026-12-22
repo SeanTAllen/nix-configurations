@@ -92,6 +92,17 @@ jobs:
           builtin=$(nix build --no-link --print-out-paths "$DOLLY.environment.etc.\"keyd/builtin.conf\".source")
           default=$(nix build --no-link --print-out-paths "$DOLLY.environment.etc.\"keyd/default.conf\".source")
           nix shell "$PACKAGES.keyd" -c keyd check "$builtin" "$default"
+      - name: Check Dolly's Zulip launcher
+        run: |
+          nix build --no-link --impure --expr '
+            let
+              dolly = (builtins.getFlake (toString ./.)).nixosConfigurations.dolly;
+              packages = dolly.config.home-manager.users.sean.home.packages;
+            in
+            assert builtins.elem dolly.pkgs.python3 packages;
+            dolly.lib.findSingle (p: p.pname or "" == "zulip-mention-listener")
+              (throw "Missing Zulip listener") (throw "Multiple Zulip listeners") packages
+          '
       - name: Run shell tests
         run: |
           nix shell "$PACKAGES.coreutils" "$PACKAGES.jq" "$PACKAGES.json-glib" "$PACKAGES.moreutils" -c bash -e <<'SH'
