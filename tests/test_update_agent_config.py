@@ -22,7 +22,8 @@ class UpdateAgentConfigTest(unittest.TestCase):
             "GIT_AUTHOR_EMAIL": "test@example.org", "GIT_COMMITTER_EMAIL": "test@example.org",
         }
         self.skills = self.home / "code/ponylang/llm-skills"
-        self.personal = self.home / "code/seantallen/claude"
+        self.personal = self.home / "code/seantallen/agent-skills"
+        self.legacy = self.personal.with_name("claude")
         self.origins = {}
         for repo in (self.skills, self.personal):
             origin = root / repo.name
@@ -45,19 +46,44 @@ class UpdateAgentConfigTest(unittest.TestCase):
         self.git(origin, "add", "install.py")
         self.git(origin, "commit", "-m", "Update installer")
 
-    def update(self, expected_status=0, *args):
+    def update(self, expected_status=0, *args, errors=()):
         result = subprocess.run([*COMMAND, *args], cwd=self.home, env=self.env, capture_output=True,
                                 text=True, timeout=15)
         if expected_status is None:
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         else:
             self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
+        for error in errors:
+            self.assertIn(str(error), result.stderr)
         return [line for line in result.stdout.splitlines() if line.startswith("install ")]
 
     def test_updates_and_reinstalls_in_order(self):
         self.git(self.skills, "config", "branch.main.merge", "refs/heads/other")
         for _ in range(2):
-            self.assertEqual(self.update(), ["install llm-skills []", "install claude ['--profile', 'pony']"])
+            self.assertEqual(self.update(), ["install llm-skills []", "install agent-skills ['--profile', 'pony']"])
+
+    def test_updates_legacy_checkout(self):
+        self.personal.rename(self.legacy)
+        self.assertEqual(self.update(), ["install llm-skills []", "install claude ['--profile', 'pony']"])
+
+    def assert_conflict(self, *repos):
+        before = [self.git(repo, "rev-parse", "HEAD") for repo in repos]
+        self.assertEqual(self.update(1, errors=(self.personal, self.legacy)), [])
+        self.assertEqual([self.git(repo, "rev-parse", "HEAD") for repo in repos], before)
+
+    def test_rejects_both_paths_before_either_pull(self):
+        self.git(self.home, "clone", str(self.personal), str(self.legacy))
+        self.git(self.legacy, "remote", "set-url", "origin", str(self.origins[self.personal]))
+        self.assert_conflict(self.skills, self.personal, self.legacy)
+
+    def test_rejects_dangling_legacy_link(self):
+        self.legacy.symlink_to("missing")
+        self.assert_conflict(self.skills, self.personal)
+
+    def test_rejects_dangling_agent_skills_link(self):
+        self.personal.rename(self.legacy)
+        self.personal.symlink_to("missing")
+        self.assert_conflict(self.skills, self.legacy)
 
     def test_checks_second_checkout_before_first_pull(self):
         original = self.git(self.skills, "rev-parse", "HEAD")
@@ -101,7 +127,7 @@ class UpdateAgentConfigTest(unittest.TestCase):
         self.assertEqual(self.update(42), [])
         self.assertEqual(self.git(self.personal, "rev-parse", "HEAD"), original)
         self.commit_installer(self.skills, "print('install recovered')")
-        self.assertEqual(self.update(), ["install recovered", "install claude ['--profile', 'pony']"])
+        self.assertEqual(self.update(), ["install recovered", "install agent-skills ['--profile', 'pony']"])
 
     def test_concurrent_update_leaves_checkouts_untouched(self):
         original = self.git(self.skills, "rev-parse", "HEAD")

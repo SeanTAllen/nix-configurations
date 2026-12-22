@@ -55,7 +55,13 @@ in
 {
   imports = [ ./shell.nix ./editors.nix ./git.nix ];
 
-  home.packages = [ braveTabShortcuts copyScreenText updateAgentConfig ] ++ map devContainerCommand [
+  home.packages = [
+    braveTabShortcuts
+    copyScreenText
+    updateAgentConfig
+    pkgs.python3
+    (pkgs.callPackage ./zulip-mention-listener.nix { })
+  ] ++ map devContainerCommand [
     "dev-start" "dev-stop" "dev-container-shell"
   ];
   home.stateVersion = "26.11";

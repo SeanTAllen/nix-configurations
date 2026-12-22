@@ -106,6 +106,8 @@ The controller visits guests in sequence. It lists deferred and failed guests an
 
 ### Listener and skills
 
+Dolly installs the same listener release on its next rebuild. When you raise `agent_skills_minimum`, check Dolly’s installed skills too. [Update them separately on Dolly](../../hosts/dolly/README.md#update-claude-code-and-codex-configuration).
+
 [releases.json](releases.json) declares the listener version, archive SHA-256 digest, minimum compatible `agent-skills` commit and skill sources. For a new release, update the version, digest and minimum commit. Keep both skill sources in the listed order. The controller reads each repository’s `main` revision once per command. If a branch moves during the run, repeat the command for all guests.
 
 The preview checks executable paths, the selected listener version and the local skill revisions. It runs the installer previews for existing checkouts. Only the apply step downloads and verifies the listener, checks tool versions and fetches new skill revisions. A preview cannot predict changes inside an installer it has yet to fetch.
