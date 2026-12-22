@@ -12,6 +12,8 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
       disk = c.disko.devices.disk.main.device;
     in
     assert c.networking.hostName == "dolly";
+    assert dolly.lib.versions.majorMinor c.boot.kernelPackages.kernel.version == "7.3";
+    assert dolly.lib.versions.majorMinor c.virtualisation.vmVariant.boot.kernelPackages.kernel.version == "7.3";
     assert disk == "/dev/disk/by-id/nvme-eui.ace42e006564da6a";
     assert disk != hosts.agent-host-2.config.disko.devices.disk.main.device;
     assert c.virtualisation.vmVariant.virtualisation.diskImage == "./dolly-btrfs.qcow2";
