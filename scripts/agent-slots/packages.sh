@@ -3,7 +3,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
 packages=(
-  tailscale build-essential clang cmake git libclang-rt-dev lldb
+  sudo tailscale build-essential clang cmake git libclang-rt-dev lldb
   make xz-utils zlib1g-dev python3-pip wget libssl-dev systemtap-sdt-dev gh jq
   file unzip ripgrep rsync ninja-build pkg-config openssh-client iproute2 procps
   qemu-system-x86 qemu-utils expect genisoimage cloud-image-utils libarchive-tools

@@ -24,7 +24,8 @@ def bootstrap(slot, expected, pins, ssh_args):
     host = guest.HOSTS[slot]
     pins.write_text(guest.entry(host, guest.pin(host)))
     command = shlex.join(["sudo", "bash", "-c", (HERE / "host.sh").read_text(),
-                          "bash", slot, expected or "", (HERE / "packages.sh").read_text(), ADMIN])
+                          "bash", slot, expected or "", (HERE / "packages.sh").read_text(), ADMIN,
+                          (HERE / "sudo.sh").read_text()])
     # Relay prompts immediately, including sudo's prompt without a newline.
     with subprocess.Popen(["ssh", *ssh_args, "-t", "sean@" + host, command],
                           stdout=subprocess.PIPE) as process:

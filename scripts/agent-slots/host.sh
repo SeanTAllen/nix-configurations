@@ -5,6 +5,7 @@ slot=$1
 expected=$2
 packages=$3
 admin=$4
+sudo_setup=$5
 host=$(hostname)
 case "$host:$slot" in
   agent-host-1:agent-host-1a|agent-host-2:agent-host-2[ab]|agent-host-4:agent-host-4[ab]) ;;
@@ -88,6 +89,7 @@ fi
 
 echo "Checking packages and Tailscale on $slot"
 guest bash -c "$packages" bash "$slot"
+guest bash -c "$sudo_setup" bash "$slot"
 if [[ $attach == true ]]; then
   "${incus[@]}" config device add "$slot" kvm unix-char "${kvm[@]}"
 fi
