@@ -1,5 +1,9 @@
 # Dolly
 
+## Click force on the built-in touchpad
+
+Dolly requests the firmest click setting (level 3) at boot, when the touchpad connects and after wake. Run `journalctl -b -u 'dolly-touchpad-click*.service'` to see which level the pad reports.
+
 ## Right-click on the built-in touchpad
 
 Place two fingers close together on the touchpad within 150 ms of each other. Press down to right-click. If the second finger lands later, you get a left-click. This lets you rest a finger on the pad while you click with another.
