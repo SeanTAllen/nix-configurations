@@ -44,7 +44,7 @@ jobs:
             nix eval --raw "$host.system.build.toplevel.drvPath"
             nix eval --raw "$host.system.build.destroyFormatMount.drvPath"
             keys=$(nix build --no-link --print-out-paths "$host.environment.etc.\"ssh/authorized_keys.d/sean\".source")
-            expected=$(ssh-keygen -lf modules/agent-host/admin.pub)
+            expected=$(ssh-keygen -lf modules/agent-host/admin.pub && ssh-keygen -lf modules/agent-host/dolly.pub)
             actual=$(ssh-keygen -lf "$keys")
             test -n "$expected"
             diff <(echo "$expected") <(echo "$actual")
