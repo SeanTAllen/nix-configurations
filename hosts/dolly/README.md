@@ -22,7 +22,7 @@ After rebuilding, quit Brave completely and run `brave-tab-shortcuts` on Dolly. 
 
 In Brave, install [TabCtl](https://chromewebstore.google.com/detail/tabctl/baomblllgemcgbignhpbipgiofmjdhpn) only in the `Sean` profile. Other applications running as `sean` can use `tabctl` to read and control tabs in that profile.
 
-Press the Windows key to open Dux. Type `@` followed by part of the tab’s title or URL, for example `@github`. Choose the result and press Enter. If the Brave window stays in the background, the tab is already selected. Open Dux again and type `!` to choose its window.
+To open Dux, tap left Alt on the built-in keyboard or the Windows key on an external keyboard. Type `@` followed by part of the tab’s title or URL, for example `@github`. Choose the result and press Enter. If the Brave window stays in the background, the tab is already selected. Open Dux again and type `!` to choose its window.
 
 ## Open container links in Brave
 

@@ -15,7 +15,8 @@ nix eval --raw .#nixosConfigurations.agent-host-1.config.system.build.toplevel.d
 nix eval --raw .#nixosConfigurations.agent-host-2.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.agent-host-4.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.system.build.toplevel.drvPath
-nix eval --raw .#nixosConfigurations.dolly.config.specialisation.travel.configuration.system.build.toplevel.drvPath
+nix eval --raw .#nixosConfigurations.x1e.config.system.build.toplevel.drvPath
+nix eval --raw .#nixosConfigurations.x1e.config.specialisation.travel.configuration.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.virtualisation.vmVariant.system.build.vm.drvPath
 nix eval --raw .#nixosConfigurations.pony-services.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.pony-warren.config.system.build.toplevel.drvPath
@@ -40,11 +41,11 @@ Run `bash tests/test-adopt-home-files.sh` to test backup handling.
 
 Run `bash tests/test-agent-slots.sh` with Python 3, Ansible Core 2.21 and `script` from util-linux to test guest verification, SSH credential handling and interactive Bash with disposable files.
 
-Run the Python suite with `python3 -m unittest discover -s tests`. It needs `pydantic-core`, Git, OpenSSH, `jq`, `flock` and a writable `/dev/shm` on Linux.
+Run the Python suite with `python3 -m unittest discover -s tests`. It needs `pydantic-core`, PyYAML, Git, OpenSSH, `jq`, `flock` and a writable `/dev/shm` on Linux.
 
 Run the Brave migration checks in [scripts/brave-migration/README.md](scripts/brave-migration/README.md#test-the-migration) when changing the exporter or installer. The graphical check uses a disposable Brave profile directory.
 
-Build the desktop VM with `nixos-rebuild build-vm --flake .#dolly`, then run `./result/bin/run-dolly-vm` from the same directory each time. The VM reuses `x1e-btrfs.qcow2` in that directory and creates it if absent. The QEMU window needs a graphical session with working OpenGL.
+Build the desktop VM with `nixos-rebuild build-vm --flake .#dolly`, then run `./result/bin/run-dolly-vm` from the same directory each time. The VM reuses `dolly-btrfs.qcow2` in that directory and creates it if absent. The QEMU window needs a graphical session with working OpenGL.
 
 If QEMU on WSLg reports `eglGetDisplay failed`, use the flake’s Mesa driver.
 

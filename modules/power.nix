@@ -1,4 +1,4 @@
-{ lib, pkgs, ... }:
+{ pkgs, ... }:
 let
   # Changes charging and the CPU power limit while the system runs, to keep
   # the draw under what a plane outlet allows.
@@ -78,21 +78,4 @@ in
       ];
     }
   ];
-
-  # A second boot menu entry with the NVIDIA card removed from the system,
-  # for the lowest power draw.
-  specialisation.travel.configuration = {
-    system.nixos.tags = [ "travel" ];
-    hardware.nvidia.prime.offload.enable = lib.mkForce false;
-    services.xserver.videoDrivers = lib.mkForce [ "modesetting" ];
-    boot.blacklistedKernelModules = [
-      "nouveau"
-      "nvidia"
-      "nvidia_drm"
-      "nvidia_modeset"
-    ];
-    services.udev.extraRules = ''
-      ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{remove}="1"
-    '';
-  };
 }

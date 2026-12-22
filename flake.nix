@@ -74,8 +74,16 @@
         ];
       };
 
-      nixosConfigurations.x1e = self.nixosConfigurations.dolly;
       nixosConfigurations.dolly = nixpkgs.lib.nixosSystem {
+        modules = [
+          ./hosts/dolly/configuration.nix
+          disko.nixosModules.disko
+          sops-nix.nixosModules.sops
+          self.nixosModules.home-manager
+        ];
+      };
+
+      nixosConfigurations.x1e = nixpkgs.lib.nixosSystem {
         modules = [
           ./hosts/x1e/configuration.nix
           nixos-hardware.nixosModules.lenovo-thinkpad-x1-extreme-gen3

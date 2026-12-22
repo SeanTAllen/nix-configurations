@@ -20,8 +20,8 @@ expect_jobs() {
   fi
 }
 
-git mv hosts/x1e/{configuration,original}.nix
-cat > hosts/x1e/configuration.nix <<'NIX'
+git mv hosts/dolly/{configuration,original}.nix
+cat > hosts/dolly/configuration.nix <<'NIX'
 { lib, pkgs, ... }:
 {
   imports = [ ./original.nix ];

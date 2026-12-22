@@ -3,17 +3,17 @@ set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
 exec nix --extra-experimental-features 'nix-command flakes' eval --json \
-  .#nixosConfigurations.dolly --apply '
-    dolly:
+  .#nixosConfigurations.x1e --apply '
+    x1e:
     let
       sentinel = "psmouse.synaptics_intertouch_test=1";
-      host = (dolly.extendModules {
+      host = (x1e.extendModules {
         modules = [ { boot.kernelParams = [ sentinel ]; } ];
       }).config;
       check = name: config:
         let
           params = config.boot.kernelParams;
-          intertouch = builtins.filter (dolly.lib.hasPrefix "psmouse.synaptics_intertouch=") params;
+          intertouch = builtins.filter (x1e.lib.hasPrefix "psmouse.synaptics_intertouch=") params;
         in
         if intertouch != [ "psmouse.synaptics_intertouch=1" ] then
           throw (name + ": unexpected InterTouch parameters: " + builtins.toJSON intertouch)

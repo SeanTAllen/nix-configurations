@@ -1,0 +1,64 @@
+{ lib, pkgs, ... }:
+{
+  imports = [
+    ./trackpoint-scroll
+    ./power.nix
+    ./laptop.nix
+    ./host-ssh.nix
+    ./fonts.nix
+    ./desktop.nix
+    ./incus.nix
+    ./apps.nix
+    ./snapshots.nix
+    ./secrets.nix
+  ];
+
+  dolly.zulip.enable = true;
+  time.timeZone = "America/New_York";
+  i18n.defaultLocale = "en_US.UTF-8";
+
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  nix.settings.experimental-features = [
+    "nix-command"
+    "flakes"
+  ];
+
+  programs.fish.enable = true;
+
+  programs.dux-shell.package = pkgs.dux-shell.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      chmod u+w ../quickshell/Modals
+      patch -d .. -p1 --fuzz=0 < ${./dux-shortcut-labels.patch}
+    '';
+  });
+
+  users.users.sean = {
+    isNormalUser = true;
+    uid = 1000;
+    shell = pkgs.fish;
+    extraGroups = [ "wheel" ];
+  };
+
+  # The VM has no NVIDIA card, even on the X1.
+  virtualisation.vmVariant = {
+    dolly.zulip.enable = lib.mkForce false;
+    virtualisation.memorySize = 8192;
+    virtualisation.cores = 8;
+    virtualisation.diskSize = 40960;
+    virtualisation.useDefaultFilesystems = false;
+    virtualisation.fileSystems."/" = {
+      device = "/dev/disk/by-id/virtio-root";
+      fsType = "btrfs";
+      autoFormat = true;
+    };
+    virtualisation.qemu.options = [
+      "-vga none"
+      "-device virtio-vga-gl"
+      "-display gtk,gl=on"
+    ];
+    hardware.nvidia.prime.offload.enable = pkgs.lib.mkForce false;
+    services.xserver.videoDrivers = pkgs.lib.mkForce [ "modesetting" ];
+  };
+}
