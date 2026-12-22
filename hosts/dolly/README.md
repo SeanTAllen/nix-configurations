@@ -1,5 +1,13 @@
 # Dolly
 
+## Rebuild Dolly
+
+Home Manager installs `rebuild-dolly`. For the first rebuild, run `sudo nixos-rebuild switch --flake .#dolly` from the root of the updated repository.
+
+Run `rebuild-dolly` from any directory on Dolly. It updates `~/code/seantallen/nix-configurations` from `origin/main` and runs `sudo nixos-rebuild switch --flake .#dolly` in that checkout. It also rebuilds when the checkout is already up to date.
+
+Keep the checkout on `main` with no local commits, changes or untracked files. Leave it alone until the rebuild finishes. If the rebuild fails after the update, the checkout stays at the new commit.
+
 ## Click force on the built-in touchpad
 
 Dolly requests the firmest click setting (level 3) at boot, when the touchpad connects and after wake. Run `journalctl -b -u 'dolly-touchpad-click*.service'` to see which level the pad reports.

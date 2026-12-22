@@ -24,6 +24,11 @@ let
     runtimeInputs = [ pkgs.git pkgs.python3 pkgs.util-linux ];
     text = builtins.readFile ./update-agent-config.sh;
   };
+  rebuildDolly = pkgs.writeShellApplication {
+    name = "rebuild-dolly";
+    runtimeInputs = [ pkgs.git ];
+    text = builtins.readFile ./rebuild-dolly.sh;
+  };
   setMainBar = pkgs.writeShellApplication {
     name = "set-main-bar";
     runtimeInputs = [ pkgs.coreutils osConfig.programs.dux-shell.package pkgs.jq ];
@@ -58,6 +63,7 @@ in
   home.packages = [
     braveTabShortcuts
     copyScreenText
+    rebuildDolly
     updateAgentConfig
     pkgs.python3
     (pkgs.callPackage ./zulip-mention-listener.nix { })
