@@ -80,6 +80,8 @@ in
   xdg.configFile."dms/config.d/launcher.json" = duxSettings {
     launcherEnterAction = "focus";
   };
+  xdg.configFile."dms/config.d/lock-screen.json" = duxSettings
+    (import ./lock-screen.nix { inherit pkgs; });
   xdg.configFile."dms/config.d/notifications.json" = duxSettings {
     notificationRules = [
       {
