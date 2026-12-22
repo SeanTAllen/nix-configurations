@@ -8,6 +8,7 @@
 
   hardware.enableRedistributableFirmware = true;
   hardware.graphics.enable = true;
+  programs.niri.package = pkgs.callPackage ./touchpad { };
   boot.tmp.useTmpfs = false;
   environment.systemPackages = [ pkgs.htop ];
   networking.hostName = "dolly";

@@ -1,5 +1,11 @@
 # Dolly
 
+## Right-click on the built-in touchpad
+
+Place two fingers close together on the touchpad within 150 ms of each other. Press down to right-click. If the second finger lands later, you get a left-click. This lets you rest a finger on the pad while you click with another.
+
+After a rebuild that changes the click timing, log out and back in to start niri with the new settings.
+
 ## Scroll with the TrackPoint
 
 Push the red TrackPoint up, down, left, or right to scroll without holding a button. More pressure scrolls faster. Its physical buttons still click. Reboot Dolly after the first rebuild that enables TrackPoint scrolling.

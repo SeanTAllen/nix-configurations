@@ -88,6 +88,7 @@ in
     touchpadClickMethod = "clickfinger";
     touchpadDisableWhileTyping = false;
     touchpadNaturalScroll = false;
+    touchpadScrollFactor = 0.8;
     touchpadTapToClick = false;
   };
   xdg.configFile."ghostty/config".source = ./ghostty/config;
