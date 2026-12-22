@@ -1,5 +1,24 @@
 { pkgs, ... }:
 {
+  home.packages = [
+    (pkgs.writeShellApplication {
+      name = "edit-resume";
+      runtimeInputs = [ pkgs.nix ];
+      text = ''
+        if (( $# != 0 )); then
+          echo "edit-resume takes no arguments" >&2
+          exit 2
+        fi
+        file="$HOME/Documents/resume/resume.typ"
+        if [[ ! -f "$file" ]]; then
+          echo "edit-resume: cannot find $file" >&2
+          exit 1
+        fi
+        exec nix run "path:${../typst}#edit" -- "$file"
+      '';
+    })
+  ];
+
   xdg.configFile."helix" = {
     source = ./editors/helix;
     recursive = true;
