@@ -9,6 +9,16 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
       inherit (hosts) dolly;
       c = dolly.config;
       touchpad = builtins.fromJSON c.home-manager.users.sean.xdg.configFile."dms/config.d/touchpad.json".text;
+      click = c.systemd.services.dolly-touchpad-click;
+      checksClick = unit:
+        let svc = unit.serviceConfig; in
+        svc.Type == "oneshot" && svc.TimeoutStartSec == "5s" && !(svc.RemainAfterExit or false)
+        && svc.NoNewPrivileges && svc.ProtectHome && svc.ProtectSystem == "strict"
+        && dolly.lib.hasPrefix (toString dolly.pkgs.python3 + "/bin/python3 -ISB /nix/store/") svc.ExecStart
+        && dolly.lib.hasSuffix "-click_force.py" svc.ExecStart;
+      lines = dolly.lib.splitString "\n";
+      clickRule = line: builtins.replaceStrings [ " " "\t" ] [ "" "" ] line ==
+        "ACTION==\"add\",SUBSYSTEM==\"hidraw\",KERNELS==\"0018:2C2F:002D.*\",TAG+=\"systemd\",ENV{SYSTEMD_WANTS}+=\"dolly-touchpad-click@.service\"";
       disk = c.disko.devices.disk.main.device;
     in
     assert c.networking.hostName == "dolly";
@@ -22,6 +32,12 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
       [ "/" "/home" "/nix" "/var/lib/incus" ];
     assert !c.boot.tmp.useTmpfs && !(c.fileSystems ? "/tmp");
     assert c.hardware.graphics.enable;
+    assert builtins.elem "multi-user.target" click.wantedBy;
+    assert checksClick click;
+    assert checksClick c.systemd.services."dolly-touchpad-click@";
+    assert builtins.elem (toString dolly.pkgs.systemd + "/bin/systemctl --no-block start dolly-touchpad-click.service")
+      (lines c.powerManagement.resumeCommands);
+    assert builtins.any clickRule (lines c.services.udev.extraRules);
     assert touchpad.touchpadClickMethod == "clickfinger";
     assert !touchpad.touchpadTapToClick;
     assert touchpad.touchpadScrollFactor == 0.8;
