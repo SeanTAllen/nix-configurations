@@ -32,6 +32,8 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
       [ "/" "/home" "/nix" "/var/lib/incus" ];
     assert !c.boot.tmp.useTmpfs && !(c.fileSystems ? "/tmp");
     assert c.hardware.graphics.enable;
+    assert c.services.power-profiles-daemon.enable;
+    assert c.services.power-profiles-daemon.package.outPath != dolly.pkgs.power-profiles-daemon.outPath;
     assert builtins.elem "multi-user.target" click.wantedBy;
     assert checksClick click;
     assert checksClick c.systemd.services."dolly-touchpad-click@";

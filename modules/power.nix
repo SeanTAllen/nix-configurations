@@ -57,7 +57,18 @@ let
   '';
 in
 {
-  services.power-profiles-daemon.enable = true;
+  services.power-profiles-daemon = {
+    enable = true;
+    package = pkgs.power-profiles-daemon.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [
+        (pkgs.fetchpatch {
+          name = "power-profiles-daemon-handle-firmware-mode-changes.patch";
+          url = "https://gitlab.freedesktop.org/upower/power-profiles-daemon/-/commit/5e18fc9a199ff15b003a546bd0ca339ba24b4364.patch";
+          hash = "sha256-MKRvsAbpjgxJMyZjiS4b8QeCYmAcpmsv1+1sBv0dJVs=";
+        })
+      ];
+    });
+  };
   services.upower.enable = true;
   services.logind.settings.Login.HandleLidSwitch = "ignore";
   services.logind.settings.Login.HandleLidSwitchExternalPower = "ignore";
