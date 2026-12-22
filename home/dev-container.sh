@@ -32,5 +32,9 @@ if [[ $state != "$target" ]] && ! error=$(incus "$action" "$instance" 2>&1); the
 fi
 
 if [[ $command_name == dev-container-shell ]]; then
+  # The guests lack Ghostty's SSH integration, so ssh forwards their TERM.
+  if [[ ${TERM:-} == xterm-ghostty ]]; then
+    export TERM=xterm-256color
+  fi
   exec incus exec "$instance" -- su -l sean
 fi
