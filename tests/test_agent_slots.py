@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 import json
 import os
 import pwd
@@ -120,7 +121,15 @@ class Provision(unittest.TestCase):
                     test -z "$BAD_PROBE" ;;
                   cat) echo "ssh-ed25519 ${NEW_PIN:-$PIN} guest" ;;
                   bash)
-                    if [[ $6 == -c ]]; then echo packages >> "$HOME/log"; test -z "$BAD_PACKAGES"; fi
+                    if [[ $6 == -c ]]; then
+                      if [[ $7 == *'passwd -S sean'* ]]; then
+                        echo guest-sudo >> "$HOME/log"
+                        test -z "$BAD_SUDO"
+                      else
+                        echo packages >> "$HOME/log"
+                        test -z "$BAD_PACKAGES"
+                      fi
+                    fi
                     test -z "$BAD_GUEST" ;;
                   *) exit 9 ;;
                 esac ;;
@@ -306,7 +315,7 @@ PYTHON
     def test_host_refuses_extra_slots(self):
         for host, slot in [(MEERKAT, "agent-host-1b"), (X1, "agent-host-2c")]:
             with self.subTest(slot=slot):
-                result = subprocess.run(["bash", SCRIPTS / "host.sh", slot, "", "", ""],
+                result = subprocess.run(["bash", SCRIPTS / "host.sh", slot, "", "", "", ""],
                                         env=self.env | {"PHYSICAL": host}, capture_output=True)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(slot.encode(), result.stderr)
@@ -887,6 +896,120 @@ else:
         self.assertNotIn(b"changed", subprocess.check_output(["bash", tools, "apply"], env=self.env))
         self.assertEqual((self.home / "fetch").read_text(), "download\n")
 
+    def test_claude_native_launcher(self):
+        local = self.home / ".local"
+        cli = local / "bin/claude"
+        target = local / "share/claude/versions/2.1.354"
+        for path in self.tool_paths():
+            if path != cli:
+                path.symlink_to("/bin/true")
+        legacy = b"#!/bin/sh\n# legacy\n"
+        native = b"#!/bin/sh\n# native\n"
+        script = (SCRIPTS / "tools.sh").read_text()
+        script = script.replace("b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06",
+                                hashlib.sha256(legacy).hexdigest())
+        script = script.replace("90de4f327e39b750d9592f5c5254b398f43b5dbc6faa91dc688b7006966ed7e5",
+                                hashlib.sha256(native).hexdigest())
+        fetch = self.home / "fetch"
+        self.fake("curl", r"""
+            [[ $* == *claude-code-releases/*/linux-x64/claude* ]]
+            echo fetched >> "$HOME/fetch"
+            cp "$HOME/release" "${!#}"
+        """)
+
+        def run(mode="apply", ok=True):
+            result = subprocess.run(["bash", "-c", script, "bash", mode],
+                                    env=self.env, capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return result.stdout.splitlines()
+
+        self.assertIn("changed", run("check"))
+        self.assertFalse(target.parent.exists())
+        self.assertFalse(fetch.exists())
+        release = self.home / "release"
+        release.write_bytes(native)
+        self.assertIn("changed", run())
+        self.assertEqual(cli.readlink(), target)
+        self.assertEqual(target.read_bytes(), native)
+        self.assertTrue(os.access(cli, os.X_OK))
+        cli.unlink()
+        cli.write_bytes(legacy)
+        cli.chmod(0o755)
+        self.assertIn("changed", run("check"))
+        self.assertFalse(cli.is_symlink())
+        self.assertIn("changed", run())
+        self.assertEqual(cli.readlink(), target)
+        self.assertNotIn("changed", run())
+        cli.unlink()
+        self.fake(cli, "exit 0")
+        self.assertNotIn("changed", run())
+        self.assertFalse(cli.is_symlink())
+        self.assertEqual(fetch.read_text(), "fetched\n")
+
+        shutil.copyfile(shutil.which("true"), cli)
+        cli.chmod(0o111)
+        self.assertNotIn("changed", run())
+        self.assertFalse(cli.is_symlink())
+        cli.chmod(0o755)
+        cli.write_bytes(legacy)
+        target.write_bytes(b"unrecognized")
+        for mode in ("check", "apply"):
+            run(mode, ok=False)
+        self.assertEqual(target.read_bytes(), b"unrecognized")
+        target.unlink()
+        release.chmod(0o755)
+        target.symlink_to(release)
+        for mode in ("check", "apply"):
+            run(mode, ok=False)
+            self.assertEqual(target.readlink(), release)
+        target.unlink()
+        target.parent.rmdir()
+        target.parent.symlink_to(self.home)
+        run(ok=False)
+        target.parent.unlink()
+        release.write_bytes(b"wrong")
+        run(ok=False)
+        self.assertFalse(target.exists())
+        self.assertFalse(cli.is_symlink())
+        self.assertEqual(cli.read_bytes(), legacy)
+
+        self.fake("sha256sum", 'exit 1')
+        run("check", ok=False)
+        (self.home / "sha256sum").unlink()
+        backup = self.home / "legacy"
+        cli.rename(backup)
+        cli.symlink_to(backup)
+        self.assertNotIn("changed", run())
+        self.assertEqual(cli.readlink(), backup)
+        cli.unlink()
+        backup.rename(cli)
+
+        # A failed actionlint download must leave Claude intact.
+        (local / "bin/actionlint").unlink()
+        self.fake("curl", r"""
+            if [[ $* == *actionlint* ]]; then echo bad > "${!#}"; exit; fi
+            cp "$HOME/release" "${!#}"
+        """)
+        release.write_bytes(native)
+        run(ok=False)
+        self.assertEqual(cli.readlink(), target)
+        self.assertEqual(target.read_bytes(), native)
+
+        (local / "bin/actionlint").symlink_to("/bin/true")
+        target.unlink()
+        cli.unlink()
+        cli.write_bytes(legacy)
+        cli.chmod(0o755)
+        self.fake("curl", r"""
+            [[ $* == *claude-code-releases/*/linux-x64/claude* ]]
+            echo custom > "$HOME/.local/bin/claude"
+            cp "$HOME/release" "${!#}"
+        """)
+        run(ok=False)
+        self.assertFalse(cli.is_symlink())
+        self.assertEqual(cli.read_text(), "custom\n")
+        self.assertEqual(target.read_bytes(), native)
+
     def test_codex_runtime(self):
         local = self.home / ".local"
         cli = local / "bin/codex"
@@ -1246,7 +1369,7 @@ PYTHON
 
         def run(source, ok=True, packages="echo packages", **env):
             result = subprocess.run(["bash", "-c", source, "bash", A, self.key,
-                                     packages, self.key], env=self.env | env,
+                                     packages, self.key, "echo guest-sudo"], env=self.env | env,
                                     text=True, capture_output=True, timeout=5)
             self.assertEqual(result.returncode == 0, ok, result.stderr)
             return result
@@ -1283,6 +1406,105 @@ PYTHON
         run(script)
         self.assertEqual((self.home / "probes").read_text().splitlines(),
                          ["qemu-system-x86_64", "qemu-system-i386"])
+
+    def test_sudo_bootstrap_order(self):
+        log = self.invoke(A)
+        self.assertLess(log.index("packages"), log.index("guest-sudo"))
+        self.assertLess(log.index("guest-sudo"), log.index("decrypt"))
+        self.assertNotIn("guest-sudo", self.invoke(A, BAD_PACKAGES="1", ok=False))
+        failed = self.invoke(A, BAD_SUDO="1", ok=False)
+        self.assertIn("guest-sudo", failed)
+        self.assertNotIn("decrypt", failed)
+        for mode in ("--guest", "--check"):
+            self.assertNotIn("guest-sudo", self.invoke(A, mode))
+
+    def test_guest_sudo(self):
+        ssh = self.home / "etc/ssh"
+        conf = ssh / "sshd_config"
+        drop = ssh / "sshd_config.d/00-agent-keys.conf"
+        drop.parent.mkdir(parents=True)
+        conf.write_text(f"Include {drop.parent}/*.conf\n")
+        script = (SCRIPTS / "sudo.sh").read_text().replace("/etc/ssh", str(ssh))
+        actions = self.home / "actions"
+        self.fake("sshd", r"""
+            case "$1" in
+              -t) test -z "$BAD_SYNTAX" ;;
+              -T)
+                echo "passwordauthentication ${PASSWORD-no}"
+                echo "kbdinteractiveauthentication ${KBD-no}"
+                echo "pubkeyauthentication ${KEYS-yes}"
+                echo "authenticationmethods ${METHODS-any}"
+                echo "logingracetime ${GRACE-120}" ;;
+              *) exit 1 ;;
+            esac
+        """)
+        self.fake("systemctl", r"""
+            test "$*" = "reload ssh"
+            echo reload >> "$HOME/actions"
+            test -z "$FAIL_RELOAD"
+        """)
+        self.fake("sleep", r"""
+            echo "wait $1" >> "$HOME/actions"
+            test -z "$FAIL_SLEEP"
+            echo "wait complete" >&2
+        """)
+        self.fake("id", 'test "$*" = "-nG sean"; echo "sean docker ${GROUPS_LIST-sudo}"')
+        self.fake("usermod", 'echo "$*" >> "$HOME/actions"; test -z "$FAIL_GROUP"')
+        self.fake("passwd", r"""
+            test "$*" = "-S sean"
+            echo "sean ${STATUS-P} 12/01/2026 0 99999 7 -1"
+        """)
+
+        def run(ok=True, **env):
+            actions.write_text("")
+            result = subprocess.run(["bash", "-c", script, "bash", A], env=self.env | env,
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return actions.read_text().splitlines(), result.stderr
+
+        for invalid in (dict(BAD_SYNTAX="1"), dict(PASSWORD="yes"),
+                        dict(KBD="yes"), dict(KEYS="no"), dict(METHODS="password")):
+            self.assertEqual(run(ok=False, **invalid)[0], [])
+            self.assertFalse(drop.exists())
+        other = drop.with_name("custom.conf")
+        other.write_text("Match User sean\n  PasswordAuthentication yes\n")
+        self.assertEqual(run(ok=False)[0], [])
+        self.assertTrue(other.exists())
+        other.write_text("Include /custom.conf\n")
+        self.assertEqual(run(ok=False)[0], [])
+        other.write_text("PasswordAuthentication no\nKbdInteractiveAuthentication no\n")
+        drop.symlink_to(other)
+        self.assertEqual(run(ok=False)[0], [])
+        self.assertEqual(drop.readlink(), other)
+        self.assertEqual(other.read_text(), "PasswordAuthentication no\nKbdInteractiveAuthentication no\n")
+        drop.unlink()
+        other.unlink()
+        drop.write_text("preserve\n")
+        self.assertEqual(run(ok=False)[0], [])
+        self.assertEqual(drop.read_text(), "preserve\n")
+        drop.unlink()
+        log, message = run(ok=False, FAIL_RELOAD="1", GROUPS_LIST="")
+        self.assertEqual(log, ["reload"])
+        self.assertNotIn("passwd sean", message)
+        self.assertFalse(drop.exists())
+        log, message = run(ok=False, STATUS="L", GRACE="0")
+        self.assertEqual(log, ["reload"])
+        self.assertNotIn("passwd sean", message)
+        previous = drop.read_text()
+        run(ok=False, BAD_SYNTAX="1")
+        self.assertEqual(drop.read_text(), previous)
+        log, message = run(ok=False, STATUS="L", FAIL_SLEEP="1")
+        self.assertNotIn("passwd sean", message)
+        for status in ("L", "NP"):
+            log, message = run(ok=False, STATUS=status, GROUPS_LIST="")
+            self.assertLess(message.index("wait complete"), message.index("passwd sean"))
+            self.assertEqual(log, ["reload", "wait 120"])
+            self.assertIn(f"exec {A} -- passwd sean", message)
+        self.assertIn("PasswordAuthentication no\n", drop.read_text())
+        self.assertIn("KbdInteractiveAuthentication no\n", drop.read_text())
+        self.assertIn("-aG sudo sean", run(GROUPS_LIST="sudo-users")[0])
+        run(ok=False, GROUPS_LIST="", FAIL_GROUP="1")
+        self.assertNotIn("-aG sudo sean", run()[0])
 
     def test_package_setup_and_tailnet_states(self):
         script = (SCRIPTS / "packages.sh").read_text()
@@ -1335,7 +1557,7 @@ PYTHON
             esac
         """)
 
-        for missing in ("", "curl", "procps", "docker-cli"):
+        for missing in ("", "curl", "procps", "docker-cli", "sudo"):
             result = subprocess.run(["bash", "-c", script, "bash", "--check", B],
                                     env=self.env | dict(PARTIAL=missing), text=True,
                                     capture_output=True, timeout=5)
@@ -1386,7 +1608,7 @@ PYTHON
         self.assertNotIn("tailscale", packages)
         self.assertEqual(run("NeedsLogin", MISSING="1"),
                          ["update", "install", "update", "install", "up"])
-        for tool in ("qemu-system-x86", "qemu-utils", "expect", "genisoimage",
+        for tool in ("sudo", "qemu-system-x86", "qemu-utils", "expect", "genisoimage",
                      "cloud-image-utils", "netpbm", "libarchive-tools", "bzip2",
                      "procps", "iproute2", "openssh-client", "docker.io", "docker-cli",
                      "docker-buildx", "python-is-python3", "python3-venv", "shellcheck",
@@ -1757,7 +1979,6 @@ else:
                          ["llm-skills", "agent-skills", "llm-skills"])
 
     def listener_fixture(self, missing=None):
-        import hashlib
         import tarfile
 
         self.root = self.base.parent / "zulip-mention-listener"

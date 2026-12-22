@@ -56,6 +56,7 @@ fi
 new_corral=false
 cleanup() {
   if [[ $new_corral == true && -L $corral ]]; then rm -- "$corral"; fi
+  if [[ -L $work/claude ]]; then rm -- "$work/claude"; fi
   if [[ -f $work/download ]]; then rm -- "$work/download"; fi
   if [[ -f $work/actionlint ]]; then rm -- "$work/actionlint"; fi
   if [[ -f $work/gitleaks ]]; then rm -- "$work/gitleaks"; fi
@@ -105,13 +106,50 @@ if [[ ! -x $bin/agy ]]; then
   fi
 fi
 
-if [[ ! -x $bin/claude ]]; then
+launcher=$bin/claude
+versions=$HOME/.local/share/claude/versions
+version=2.1.354
+target=$versions/$version
+digest=90de4f327e39b750d9592f5c5254b398f43b5dbc6faa91dc688b7006966ed7e5
+
+legacy_launcher() {
+  # Claude preserves custom launchers. Replace only the original 2.1.346 binary.
+  local legacy=b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06
+  local actual
+  [[ -f $launcher && -r $launcher && ! -L $launcher ]] || return 1
+  actual=$(sha256sum < "$launcher") || exit 1
+  [[ ${actual%% *} == "$legacy" ]]
+}
+
+if [[ ! -x $launcher ]] || legacy_launcher; then
+  for path in "$HOME/.local" "$bin" "$HOME/.local/share" "$HOME/.local/share/claude" "$versions"; do
+    if [[ -L $path || ( -e $path && ! -d $path ) ]]; then
+      echo "Expected a directory at $path. Symlinks are unsupported." >&2
+      exit 1
+    fi
+  done
   echo changed
-  if [[ $mode == apply ]]; then
-    fetch https://downloads.claude.ai/claude-code-releases/2.1.346/linux-x64/claude \
-      b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06
+  if [[ -e $target || -L $target ]]; then
+    if [[ ! -f $target || -L $target || ! -x $target ]] ||
+        ! sha256sum --check --status <<< "$digest  $target"; then
+      echo "Check the existing Claude release at $target." >&2
+      exit 1
+    fi
+  elif [[ $mode == apply ]]; then
+    fetch "https://downloads.claude.ai/claude-code-releases/$version/linux-x64/claude" "$digest"
     chmod 755 "$work/download"
-    mv "$work/download" "$bin/claude"
+    mkdir -p "$versions"
+    ln -T "$work/download" "$target"
+    rm -- "$work/download"
+  fi
+  if [[ $mode == apply ]]; then
+    if [[ -e $launcher || -L $launcher ]]; then
+      ln -sT "$target" "$work/claude"
+      legacy_launcher || { echo "Claude launcher changed during provisioning." >&2; exit 1; }
+      mv -Tf "$work/claude" "$launcher"
+    else
+      ln -sT "$target" "$launcher"
+    fi
   fi
 fi
 

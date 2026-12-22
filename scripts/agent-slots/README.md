@@ -47,6 +47,20 @@ scripts/agent-slots/provision agent-host-4b
 
 Enter the host sudo password. The launcher uses Incus to create a missing guest from `images:debian/13/cloud` and install Debian packages. On first login, open the Tailscale URL privately and approve `tag:pony-agent`. Keep Tailscale SSH off. The launcher checks the guest SSH host key through Incus and records it in the workstation's `known_hosts` before Ansible connects directly over the tailnet.
 
+### Set the guest sudo password
+
+Run full provisioning for each guest. It disables password and keyboard-interactive authentication for SSH before you set a local password. It reloads SSH and checks the password status for `sean`. If the password is locked or missing, provisioning waits for the SSH login grace period to expire and stops. Run the command it prints on the physical host. For example, on `agent-host-4`, run this for `agent-host-4b`.
+
+```sh
+sudo env INCUS_REMOTE=local incus --force-local --project default exec agent-host-4b -- passwd sean
+```
+
+If `sudo` prompts, enter the physical host password. At the `passwd` prompts, enter a new guest password twice. Use a unique password for each guest. Agents in the Docker group have root access inside that guest. Repeat full provisioning from the workstation. It adds `sean` to the Debian `sudo` group and keeps the existing password. The `--guest` and `--check` modes skip account setup.
+
+This setup uses Debian’s default sudo policy. Open a new SSH session to the guest. Check that `sudo -kn id -u` fails because it needs a password. Then run `sudo -k id -u`. Enter the guest password and check that the command prints `0`.
+
+### Guest storage and devices
+
 Full provisioning masks Debian’s `tmp.mount` so builds use the guest disk for `/tmp`. If the guest still uses a RAM mount, the launcher stops. This can happen on the first run for a new or existing guest. Wait until the guest is idle. Save any files you need from `/tmp`. A restart discards the contents of the RAM mount. Run `sudo env INCUS_REMOTE=local incus --force-local --project default restart NAME` on the host. Repeat full provisioning from the workstation. The launcher checks that `/tmp` uses the guest root filesystem and has mode `1777`.
 
 Full provisioning gives the selected guest access to the host’s KVM device. The guest account `sean` (UID 1000) owns `/dev/kvm` with mode `0600`. The guest can boot without the device, but provisioning requires working KVM. Enable hardware virtualization on the host before you run the command.
@@ -110,9 +124,11 @@ Use `scripts/agent-slots/update-skills NAME` or `scripts/agent-slots/update-skil
 
 Zulip enrollment rejects `~/.config` if its mode includes group or other write permissions. Ansible creates a missing directory with mode `0700`. For an existing directory, the permission task removes only the group and other write bits. This task leaves the contents alone. Ansible stops if the path is a symbolic link, a file or a directory that belongs to another user.
 
-Ansible installs missing tools and clones missing installer copies from `main` into `~/.local/share/agent-sync`. It keeps existing tool versions. If `~/.local/share/agent-sync/claude` exists, Ansible updates its Git origin and renames the checkout to `agent-skills` before the skill update. The preview reports the rename and skips the `agent-skills` installer until the new path exists.
+Ansible installs missing tools and clones missing installer copies from `main` into `~/.local/share/agent-sync`. It keeps existing tool versions except for the standalone Claude Code binary that provisioning installed. If `~/.local/share/agent-sync/claude` exists, Ansible updates its Git origin and renames the checkout to `agent-skills` before the skill update. The preview reports the rename and skips the `agent-skills` installer until the new path exists.
 
 Ansible stops before the rename if both paths exist or if the old checkout has an unexpected origin, local changes or a branch other than `main`. The commit must match the local `origin/main` reference.
+
+Claude Code updates the link at `~/.local/bin/claude`. For a new installation or the original standalone 2.1.346 binary, Ansible makes `~/.local/bin/claude` a symlink to the verified 2.1.354 executable under `~/.local/share/claude/versions`. It keeps working symlinks and custom launchers. Run `claude update` as `sean` inside the guest, then check `claude --version`.
 
 Codex needs `codex-code-mode-host` to run tools and `codex-resources/bwrap` to run sandboxed commands. Ansible installs both from the same package as the CLI. Run `scripts/agent-slots/provision --guest NAME` to repair a guest that has only the CLI. If a helper is missing, the preview marks `Install missing tools` as changed.
 
