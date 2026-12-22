@@ -30,15 +30,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - name: Evaluate Dolly and the X1 desktop
+      - name: Evaluate Dolly
         run: |
-          for host in dolly x1e; do
-            for attribute in system.build.toplevel virtualisation.vmVariant.system.build.vm; do
-              nix eval --raw ".#nixosConfigurations.$host.config.$attribute.drvPath"
-              echo
-            done
-          done
-          nix eval --raw .#nixosConfigurations.x1e.config.specialisation.travel.configuration.system.build.toplevel.drvPath
+          nix eval --raw "$DOLLY.system.build.toplevel.drvPath"
+          nix eval --raw "$DOLLY.virtualisation.vmVariant.system.build.vm.drvPath"
           bash tests/test-dolly-hardware.sh
       - name: Check agent hosts
         shell: bash
@@ -93,7 +88,7 @@ jobs:
       - name: Run shell tests
         run: |
           nix shell "$PACKAGES.coreutils" "$PACKAGES.jq" "$PACKAGES.json-glib" "$PACKAGES.moreutils" -c bash -e <<'SH'
-          for test in tests/test-{adopt-home-files,copy-screen-text,dolly-appearance,intertouch,main-bar,niri-windows}.sh; do
+          for test in tests/test-{adopt-home-files,copy-screen-text,dolly-appearance,main-bar,niri-windows}.sh; do
             echo "Running $test"
             bash "$test"
           done

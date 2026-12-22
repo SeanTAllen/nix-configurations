@@ -15,8 +15,6 @@ nix eval --raw .#nixosConfigurations.agent-host-1.config.system.build.toplevel.d
 nix eval --raw .#nixosConfigurations.agent-host-2.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.agent-host-4.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.system.build.toplevel.drvPath
-nix eval --raw .#nixosConfigurations.x1e.config.system.build.toplevel.drvPath
-nix eval --raw .#nixosConfigurations.x1e.config.specialisation.travel.configuration.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.dolly.config.virtualisation.vmVariant.system.build.vm.drvPath
 nix eval --raw .#nixosConfigurations.pony-services.config.system.build.toplevel.drvPath
 nix eval --raw .#nixosConfigurations.pony-warren.config.system.build.toplevel.drvPath

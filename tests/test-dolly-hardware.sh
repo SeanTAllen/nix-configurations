@@ -6,21 +6,14 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
   .#nixosConfigurations --apply '
     hosts:
     let
-      inherit (hosts) dolly x1e;
+      inherit (hosts) dolly;
       c = dolly.config;
-      x = x1e.config;
-      disk = cfg: cfg.disko.devices.disk.main.device;
-      image = cfg: cfg.virtualisation.vmVariant.virtualisation.diskImage;
+      disk = c.disko.devices.disk.main.device;
     in
-    assert c.networking.hostName == "dolly" && x.networking.hostName == "x1e";
-    assert disk c == "/dev/disk/by-id/nvme-eui.ace42e006564da6a";
-    assert disk x == disk hosts.agent-host-2.config;
-    assert disk c != disk x;
-    assert image c == "./dolly-btrfs.qcow2";
-    assert image x == "./x1e-btrfs.qcow2";
-    assert x.hardware.nvidia.prime.offload.enable;
-    assert !x.specialisation.travel.configuration.hardware.nvidia.prime.offload.enable;
-    assert !x.virtualisation.vmVariant.hardware.nvidia.prime.offload.enable;
+    assert c.networking.hostName == "dolly";
+    assert disk == "/dev/disk/by-id/nvme-eui.ace42e006564da6a";
+    assert disk != hosts.agent-host-2.config.disko.devices.disk.main.device;
+    assert c.virtualisation.vmVariant.virtualisation.diskImage == "./dolly-btrfs.qcow2";
     assert c.disko.devices.disk.main.content.partitions.root.content.type == "btrfs";
     assert builtins.all (path: (builtins.getAttr path c.fileSystems).fsType == "btrfs")
       [ "/" "/home" "/nix" "/var/lib/incus" ];

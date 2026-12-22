@@ -9,8 +9,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    nixos-hardware.url = "github:NixOS/nixos-hardware";
-
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -27,7 +25,6 @@
       self,
       nixpkgs,
       home-manager,
-      nixos-hardware,
       disko,
       sops-nix,
       ...
@@ -77,16 +74,6 @@
       nixosConfigurations.dolly = nixpkgs.lib.nixosSystem {
         modules = [
           ./hosts/dolly/configuration.nix
-          disko.nixosModules.disko
-          sops-nix.nixosModules.sops
-          self.nixosModules.home-manager
-        ];
-      };
-
-      nixosConfigurations.x1e = nixpkgs.lib.nixosSystem {
-        modules = [
-          ./hosts/x1e/configuration.nix
-          nixos-hardware.nixosModules.lenovo-thinkpad-x1-extreme-gen3
           disko.nixosModules.disko
           sops-nix.nixosModules.sops
           self.nixosModules.home-manager

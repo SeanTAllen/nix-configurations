@@ -11,11 +11,7 @@ NixOS configurations for my machines.
 
 `agent-host-1` and `pony-warren` are alternative configurations for the same machine. Both use the default Incus profile. [Retire Warren’s guests](hosts/pony-warren/README.md#retire-warrens-guests) before you apply the agent host configuration.
 
-The old `x1e` desktop and `agent-host-2` share the X1 Extreme’s disk. Installing either configuration with Disko erases the other. Before you reinstall `x1e`, back up or retire both agent guests and enroll a new age key for `secrets/secrets.yaml`.
-
-Before you install `agent-host-2` over the desktop, back up personal files and both development containers. Verify that `sops decrypt secrets/secrets.yaml >/dev/null` succeeds on another trusted machine. Keep the recovery key off the agent host.
-
-The agent host stays awake with the lid closed. It starts charging below 60% and stops at 80%. Enable **Power On with AC Attach** in the BIOS to start the laptop when power returns.
+`agent-host-2` stays awake with the lid closed. It starts charging below 60% and stops at 80%. Enable **Power On with AC Attach** in the BIOS to start the laptop when power returns.
 
 [Provision a permanent Pony agent guest](scripts/agent-slots/README.md).
 

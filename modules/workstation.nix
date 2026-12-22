@@ -41,7 +41,6 @@
     extraGroups = [ "wheel" ];
   };
 
-  # The VM has no NVIDIA card, even on the X1.
   virtualisation.vmVariant = {
     dolly.zulip.enable = lib.mkForce false;
     virtualisation.memorySize = 8192;
@@ -58,7 +57,6 @@
       "-device virtio-vga-gl"
       "-display gtk,gl=on"
     ];
-    hardware.nvidia.prime.offload.enable = pkgs.lib.mkForce false;
     services.xserver.videoDrivers = pkgs.lib.mkForce [ "modesetting" ];
   };
 }

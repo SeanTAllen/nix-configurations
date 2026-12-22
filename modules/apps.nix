@@ -11,8 +11,6 @@
       # VS Code needs both: vscode-fhs is named "code" and wraps "vscode".
       "code"
       "vscode"
-      "nvidia-settings"
-      "nvidia-x11"
       "steam"
       "steam-unwrapped"
       "zoom"
