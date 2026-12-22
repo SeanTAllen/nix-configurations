@@ -80,7 +80,14 @@ jobs:
           diff <(echo "$expected") <(echo "$actual")
       - name: Validate desktop configuration
         run: |
-          nix shell "$PACKAGES.niri" -c niri validate -c home/niri/config.kdl
+          niri=$(nix build --no-link --print-out-paths "$DOLLY.programs.niri.package")
+          input=$(nix eval --raw "$DOLLY.programs.niri.package.touchpadLibinput.out.outPath")
+          stock=$(nix eval --raw "$PACKAGES.libinput.out.outPath")
+          test "$input" != "$stock"
+          linked=$(nix shell "$PACKAGES.glibc.bin" -c ldd "$niri/bin/niri" | awk '$1 == "libinput.so.10" {print $3}')
+          test "$linked" = "$input/lib/libinput.so.10"
+          grep -Fx "ExecStart=$niri/bin/niri --session" "$niri/lib/systemd/user/niri.service"
+          "$niri/bin/niri" validate -c home/niri/config.kdl
           nix shell "$PACKAGES.ghostty" -c ghostty +validate-config --config-file="$PWD/home/ghostty/config"
           builtin=$(nix build --no-link --print-out-paths "$DOLLY.environment.etc.\"keyd/builtin.conf\".source")
           default=$(nix build --no-link --print-out-paths "$DOLLY.environment.etc.\"keyd/default.conf\".source")

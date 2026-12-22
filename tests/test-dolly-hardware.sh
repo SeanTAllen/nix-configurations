@@ -8,6 +8,7 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
     let
       inherit (hosts) dolly;
       c = dolly.config;
+      touchpad = builtins.fromJSON c.home-manager.users.sean.xdg.configFile."dms/config.d/touchpad.json".text;
       disk = c.disko.devices.disk.main.device;
     in
     assert c.networking.hostName == "dolly";
@@ -19,6 +20,9 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
       [ "/" "/home" "/nix" "/var/lib/incus" ];
     assert !c.boot.tmp.useTmpfs && !(c.fileSystems ? "/tmp");
     assert c.hardware.graphics.enable;
+    assert touchpad.touchpadClickMethod == "clickfinger";
+    assert !touchpad.touchpadTapToClick;
+    assert touchpad.touchpadScrollFactor == 0.8;
     assert !(builtins.elem "nvidia" c.services.xserver.videoDrivers);
     assert !(c.specialisation ? travel);
     assert !(builtins.any (dolly.lib.hasPrefix "psmouse.synaptics_intertouch=") c.boot.kernelParams);

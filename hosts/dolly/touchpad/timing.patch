@@ -1,0 +1,22 @@
+--- a/src/evdev-mt-touchpad-buttons.c
++++ b/src/evdev-mt-touchpad-buttons.c
+@@ -1157,2 +1157,17 @@ tp_clickfinger_set_button(struct tp_dispatch *tp)
+-	if (nfingers != 2)
+-		goto out;
++	if (nfingers != 2)
++		goto out;
++
++	/* Ignore a resting finger when the other finger lands much later. */
++	if (tp->buttons.map == LIBINPUT_CONFIG_CLICKFINGER_MAP_LRM &&
++	    evdev_device_get_id_bustype(tp->device) == BUS_I2C &&
++	    evdev_device_get_id_vendor(tp->device) == 0x2c2f &&
++	    evdev_device_get_id_product(tp->device) == 0x002d &&
++	    strcmp(evdev_device_get_name(tp->device), "SNSL002D:00 2C2F:002D Touchpad") == 0) {
++		usec_t a = first->initial_time, b = second->initial_time;
++		usec_t gap = usec_delta(usec_max(a, b), usec_min(a, b));
++
++		if (usec_cmp(gap, usec_from_millis(150)) > 0) {
++			nfingers = 1;
++			goto out;
++		}
++	}
