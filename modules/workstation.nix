@@ -31,6 +31,9 @@
     postPatch = (old.postPatch or "") + ''
       chmod u+w ../quickshell/Modals
       patch -d .. -p1 --fuzz=0 < ${./dux-shortcut-labels.patch}
+      substituteInPlace ../quickshell/Services/ClipboardService.qml \
+        --replace-fail 'readonly property var terminalAppIds: [' \
+                       'readonly property var terminalAppIds: ["herdr-app", '
     '';
   });
 
