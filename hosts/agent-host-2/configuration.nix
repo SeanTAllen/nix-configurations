@@ -1,6 +1,6 @@
 {
   imports = [
-    ../x1e/hardware-configuration.nix
+    ./hardware-configuration.nix
     (import ../../modules/agent-host {
       bridgeAddress = "10.82.0.1/24";
       guestMemory = "24GiB";

@@ -1,6 +1,6 @@
 let
   flake = builtins.getFlake (toString ../.);
-  inherit (flake.nixosConfigurations) dolly x1e;
+  inherit (flake.nixosConfigurations) dolly;
   inherit (dolly) pkgs;
   excludesSecrets = vm:
     !vm.dolly.zulip.enable && !(vm.sops.secrets ? zuliprc)
@@ -43,10 +43,7 @@ assert productionProfile.devices.zulip == {
   required = "false";
   shift = "true";
 };
-assert enabled x1e.config;
-assert enabled x1e.config.specialisation.travel.configuration;
 assert excludesSecrets dolly.config.virtualisation.vmVariant;
-assert excludesSecrets x1e.config.virtualisation.vmVariant;
 pkgs.testers.runNixOSTest {
   name = "zulip-secrets";
   nodes.machine = { config, lib, ... }: {
