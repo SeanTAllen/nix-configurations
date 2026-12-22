@@ -2,6 +2,8 @@
 
 NixOS configurations for my machines.
 
+See [Typst](typst/) to edit and export a résumé without installing the tools system-wide.
+
 - [agent-host-1](hosts/agent-host-1/configuration.nix) — System76 Meerkat (meer4), a headless Incus host for one persistent coding agent container.
 - [agent-host-2](hosts/agent-host-2/configuration.nix) — ThinkPad X1 Extreme Gen 3, a headless Incus host for two persistent coding agent containers.
 - [agent-host-4](hosts/agent-host-4/configuration.nix) — Minisforum MS-A2, a headless Incus host for persistent coding agent containers.
