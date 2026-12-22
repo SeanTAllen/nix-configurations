@@ -80,6 +80,7 @@ jobs:
           diff <(echo "$expected") <(echo "$actual")
       - name: Validate desktop configuration
         run: |
+          nix build --no-link "$DOLLY.services.power-profiles-daemon.package"
           niri=$(nix build --no-link --print-out-paths "$DOLLY.programs.niri.package")
           input=$(nix eval --raw "$DOLLY.programs.niri.package.touchpadLibinput.out.outPath")
           stock=$(nix eval --raw "$PACKAGES.libinput.out.outPath")
