@@ -44,7 +44,8 @@ binds {
 
     // Dux
     XF86Search hotkey-overlay-title="Show or hide the app launcher (tap left Alt on the laptop)" { spawn "dms" "ipc" "spotlight" "toggle"; }
-    Mod+Alt+B hotkey-overlay-title="Show or hide the top bar" { spawn "dms" "ipc" "call" "bar" "toggle" "id" "default"; }
+    XF86Display hotkey-overlay-title="Open display settings (F7)" { spawn "dms" "ipc" "call" "settings" "openWith" "display_config"; }
+    XF86Favorites hotkey-overlay-title="Show or hide the top bar (F12 star)" { spawn "dms" "ipc" "call" "bar" "toggle" "id" "default"; }
     Mod+N hotkey-overlay-title="Show or hide notifications" { spawn "dms" "ipc" "notifications" "toggle"; }
     Mod+Comma hotkey-overlay-title="Show or hide desktop settings" { spawn "dms" "ipc" "settings" "toggle"; }
     Mod+Shift+V hotkey-overlay-title="Show or hide clipboard history" { spawn "dms" "ipc" "clipboard" "toggle"; }
@@ -59,6 +60,7 @@ binds {
 
     // Run-or-raise: focus the app's window if one is open, start it if not.
     // Pressing the key again cycles through matching windows.
+    XF86TouchpadOff hotkey-overlay-title="Open or focus Signal (F11)" { spawn "nirius" "focus-or-spawn" "--app-id" "^[Ss]ignal(-[Dd]esktop)?$" "--" "signal-desktop"; }
     Mod+B hotkey-overlay-title="Open Brave or cycle through its browser windows" { spawn "nirius" "focus-or-spawn" "--app-id" "^brave-browser$" "--" "brave"; }
     Mod+T hotkey-overlay-title="Open Ghostty or cycle through its terminal windows" { spawn "nirius" "focus-or-spawn" "--app-id" "^com\\.mitchellh\\.ghostty$" "--" "ghostty"; }
 
@@ -102,7 +104,8 @@ binds {
     Mod+Shift+4 { move-column-to-workspace 4; }
 
     // Screenshots
-    Print { screenshot; }
+    Print hotkey-overlay-title="Copy text from a screen region (F9)" { spawn "copy-screen-text"; }
+    XF86Launch7 hotkey-overlay-title="Take a screenshot (F10)" { screenshot; }
     Shift+Print hotkey-overlay-title="Copy text from a screen region" { spawn "copy-screen-text"; }
     Alt+Print { screenshot-window; }
 
