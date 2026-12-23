@@ -92,6 +92,10 @@ in
       }
     ];
   };
+  xdg.configFile."dms/config.d/power.json" = duxSettings {
+    acProfileName = "1";
+    batteryProfileName = "0";
+  };
   xdg.configFile."dms/config.d/theme.json" = duxSettings {
     currentThemeCategory = "generic";
     currentThemeName = "blue";
