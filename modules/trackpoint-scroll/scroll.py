@@ -1,7 +1,8 @@
-from contextlib import closing
 import sys
+from contextlib import closing
 
-from evdev import InputDevice, UInput, ecodes as e
+from evdev import InputDevice, UInput
+from evdev import ecodes as e
 
 
 class Wheel:
@@ -30,15 +31,17 @@ def sync_buttons(stick, mouse, buttons):
     mouse.syn()
 
 
-def forward(stick, mouse, buttons):
+def forward(stick, mouse, buttons, keyboard):
     horizontal = Wheel(e.REL_HWHEEL_HI_RES, e.REL_HWHEEL)
     vertical = Wheel(e.REL_WHEEL_HI_RES, e.REL_WHEEL)
     dropped = False
+    scrolling = None
     events = stick.read_loop()
     while True:
         event = next(events)
         if event.type == e.EV_SYN and event.code == e.SYN_DROPPED:
             dropped = True
+            scrolling = None
             continue
         if dropped:
             if event.type == e.EV_SYN and event.code == e.SYN_REPORT:
@@ -47,18 +50,26 @@ def forward(stick, mouse, buttons):
                 events = stick.read_loop()
                 dropped = False
             continue
-        if event.type == e.EV_REL and event.code == e.REL_X:
-            horizontal.move(mouse, event.value)
-        elif event.type == e.EV_REL and event.code == e.REL_Y:
-            vertical.move(mouse, -event.value)
+        if event.type == e.EV_REL and event.code in (e.REL_X, e.REL_Y):
+            # keyd grabs the keyboard, so we only know the state at processing
+            # time. Sample once to keep both axes of a queued frame together.
+            if scrolling is None:
+                scrolling = e.KEY_LEFTALT in keyboard.active_keys()
+            if not scrolling:
+                continue
+            if event.code == e.REL_X:
+                horizontal.move(mouse, event.value)
+            else:
+                vertical.move(mouse, -event.value)
         elif event.type == e.EV_KEY and event.code in buttons:
             mouse.write_event(event)
         elif event.type == e.EV_SYN and event.code == e.SYN_REPORT:
+            scrolling = None
             mouse.syn()
 
 
-def main(path):
-    with closing(InputDevice(path)) as stick:
+def main(stick_path, keyboard_path):
+    with closing(InputDevice(stick_path)) as stick, closing(InputDevice(keyboard_path)) as keyboard:
         buttons = [key for key in stick.capabilities()[e.EV_KEY] if e.BTN_LEFT <= key <= e.BTN_TASK]
         # Advertise a mouse with wheels, but forward stick motion only as scroll events.
         axes = [e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_HWHEEL, e.REL_WHEEL_HI_RES, e.REL_HWHEEL_HI_RES]
@@ -67,8 +78,8 @@ def main(path):
             while stick.read_one() is not None:
                 pass
             sync_buttons(stick, mouse, buttons)
-            forward(stick, mouse, buttons)
+            forward(stick, mouse, buttons, keyboard)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2])

@@ -20,7 +20,11 @@ After a rebuild that changes the click timing, log out and back in to start niri
 
 ## Scroll with the TrackPoint
 
-Push the red TrackPoint up, down, left, or right to scroll without holding a button. More pressure scrolls faster. Its physical buttons still click. Reboot Dolly after the first rebuild that enables TrackPoint scrolling.
+Hold the left Alt key on the built-in keyboard and push the red TrackPoint up, down, left, or right to scroll. More pressure scrolls faster. Release left Alt to stop scrolling. The TrackPoint buttons work with or without left Alt.
+
+A quick tap of left Alt opens Dux. Hold the key for at least 250 ms to avoid opening Dux when you finish a short scroll.
+
+Reboot Dolly after the first rebuild that enables TrackPoint scrolling.
 
 ## Update Claude Code and Codex configuration
 
