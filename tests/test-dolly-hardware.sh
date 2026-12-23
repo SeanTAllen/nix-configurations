@@ -10,6 +10,11 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
       c = dolly.config;
       power = builtins.fromJSON c.home-manager.users.sean.xdg.configFile."dms/config.d/power.json".text;
       touchpad = builtins.fromJSON c.home-manager.users.sean.xdg.configFile."dms/config.d/touchpad.json".text;
+      launcher = builtins.fromJSON c.home-manager.users.sean.xdg.configFile."dms/config.d/launcher.json".text;
+      searchFile = c.home-manager.users.sean.xdg.configFile."dsearch/config.toml".source;
+      search = builtins.fromTOML (builtins.readFile searchFile);
+      searchRoot = builtins.head search.index_paths;
+      service = c.systemd.user.services.dsearch;
       click = c.systemd.services.dolly-touchpad-click;
       checksClick = unit:
         let svc = unit.serviceConfig; in
@@ -34,6 +39,16 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
     assert !c.boot.tmp.useTmpfs && !(c.fileSystems ? "/tmp");
     assert c.hardware.graphics.enable;
     assert c.services.power-profiles-daemon.enable;
+    assert c.programs.dux-search.enable;
+    assert builtins.elem "dms.service" service.wantedBy;
+    assert service.serviceConfig.ExecStart == [
+      "" (toString c.programs.dux-search.package + "/bin/dsearch serve --config " + searchFile)
+    ];
+    assert search.text_extensions == [] && !search.index_xattr_tags;
+    assert builtins.length search.index_paths == 1 && searchRoot.path == "~";
+    assert searchRoot.exclude_hidden && searchRoot.merge_default_exclude_dirs && !searchRoot.extract_exif;
+    assert !launcher.dankLauncherV2IncludeFilesInAll && !launcher.dankLauncherV2IncludeFoldersInAll;
+    assert c.xdg.mime.defaultApplications."inode/directory" == "dev.duxlabs.files.desktop";
     assert power.acProfileName == "1";
     assert power.batteryProfileName == "0";
     assert c.services.power-profiles-daemon.package.outPath != dolly.pkgs.power-profiles-daemon.outPath;

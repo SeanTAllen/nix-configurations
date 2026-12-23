@@ -1,0 +1,13 @@
+--- a/quickshell/Modals/DLauncherV2/Controller.qml
++++ b/quickshell/Modals/DLauncherV2/Controller.qml
+@@ -633,5 +633,2 @@
+             }
+-            if (explicitType !== null && SessionData.launcherLastFileSearchType !== explicitType) {
+-                SessionData.setLauncherLastFileSearchType(explicitType);
+-            }
+         }
+@@ -1752,3 +1749,3 @@
+                 if (!response.error) {
+-                    var hits = response.result?.hits || [];
++                    var hits = (response.result?.hits || []).concat(response.result?.directory_hits || []);
+                     for (var i = 0; i < hits.length; i++) {
