@@ -58,7 +58,7 @@ To open Dux, tap left Alt on the built-in keyboard or the Windows key on an exte
 
 ## Open container links in Brave
 
-Applications that use `BROWSER` open HTTP and HTTPS links from `pony-dolly` in Dolly’s `Pony` Brave profile and links from `antithesis-dolly` in `Antithesis`. Create those profiles in Brave if they are missing. Use those exact names.
+Applications that use `BROWSER` open HTTP and HTTPS links from `pony-dolly` in Dolly’s `Sean` Brave profile and links from `antithesis-dolly` in `Antithesis`. Create those profiles in Brave if they are missing. Use those exact names.
 
 On Dolly, run `sudo nixos-rebuild switch --flake .#dolly` from the repository root, then log out of niri and back in. On a fresh Incus installation, build and import both images. The build commands are at the top of the [arch-daily](https://github.com/SeanTAllen/wsl-environments/blob/main/arch-daily-feb2025/incus.yaml) and [arch-antithesis](https://github.com/SeanTAllen/wsl-environments/blob/main/arch-antithesis-jan2026/incus.yaml) image definitions. Then run `sh scripts/incus-setup.sh` from the root of this repository. The script attaches the matching Incus profiles when it creates the containers.
 

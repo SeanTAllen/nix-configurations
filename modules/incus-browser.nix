@@ -2,7 +2,7 @@
 let
   python = pkgs.python3.withPackages (ps: [ ps.pydantic-core ]);
   profiles = {
-    pony = "Pony";
+    pony = "Sean";
     antithesis = "Antithesis";
   };
 in
