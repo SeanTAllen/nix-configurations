@@ -71,7 +71,7 @@ binds {
 
     // Battery charging on/off, for plane outlets. The notification shows the
     // new state.
-    Mod+Shift+B hotkey-overlay-title="Turn battery charging on or off" { spawn "sh" "-c" "notify-send Battery \"$(sudo laptop-power charging toggle)\""; }
+    Mod+Shift+B hotkey-overlay-title="Toggle airplane power" { spawn "sh" "-c" "notify-send Battery \"$(sudo laptop-power charging toggle)\""; }
 
     // Windows and columns
     Mod+Q hotkey-overlay-title="Close the focused window" { close-window; }
