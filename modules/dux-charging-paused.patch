@@ -1,0 +1,27 @@
+--- a/quickshell/Services/BatteryService.qml
++++ b/quickshell/Services/BatteryService.qml
+@@ -4,4 +4,5 @@
+ import QtQuick
+ import Quickshell
++import Quickshell.Io as Io
+ import Quickshell.Services.UPower
+ import qs.Common
+@@ -740,7 +741,18 @@
+     }
+
++    Io.FileView {
++        id: chargeBehaviour
++        path: root.isPluggedIn && root.batteryAvailable ? "/sys/class/power_supply/BAT0/charge_behaviour" : ""
++        printErrors: false
++        watchChanges: true
++        onFileChanged: reload()
++    }
++
+     readonly property string batteryStatus: {
+         if (!batteryAvailable)
+             return I18n.tr("No battery", "battery status");
++
++        if (isPluggedIn && chargeBehaviour.loaded && chargeBehaviour.text().includes("[inhibit-charge]"))
++            return I18n.tr("Charging paused", "battery status");
+
+         if (isBSD && freebsdBatteryAvailable) {

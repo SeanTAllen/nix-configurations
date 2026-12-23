@@ -8,6 +8,7 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
     let
       inherit (hosts) dolly;
       c = dolly.config;
+      power = builtins.fromJSON c.home-manager.users.sean.xdg.configFile."dms/config.d/power.json".text;
       touchpad = builtins.fromJSON c.home-manager.users.sean.xdg.configFile."dms/config.d/touchpad.json".text;
       click = c.systemd.services.dolly-touchpad-click;
       checksClick = unit:
@@ -33,6 +34,8 @@ exec nix --extra-experimental-features 'nix-command flakes' eval --json \
     assert !c.boot.tmp.useTmpfs && !(c.fileSystems ? "/tmp");
     assert c.hardware.graphics.enable;
     assert c.services.power-profiles-daemon.enable;
+    assert power.acProfileName == "1";
+    assert power.batteryProfileName == "0";
     assert c.services.power-profiles-daemon.package.outPath != dolly.pkgs.power-profiles-daemon.outPath;
     assert builtins.elem "multi-user.target" click.wantedBy;
     assert checksClick click;
