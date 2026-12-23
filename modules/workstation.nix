@@ -29,9 +29,10 @@
 
   programs.dux-shell.package = pkgs.dux-shell.overrideAttrs (old: {
     postPatch = (old.postPatch or "") + ''
-      chmod u+w ../quickshell/Modals ../quickshell/Services
+      chmod u+w ../quickshell/Modals ../quickshell/Modals/DLauncherV2 ../quickshell/Services
       patch -d .. -p1 --fuzz=0 < ${./dux-shortcut-labels.patch}
       patch -d .. -p1 --fuzz=0 < ${./dux-charging-paused.patch}
+      patch -d .. -p1 --fuzz=0 < ${./dux-launcher-files.patch}
       substituteInPlace ../quickshell/Services/ClipboardService.qml \
         --replace-fail 'readonly property var terminalAppIds: [' \
                        'readonly property var terminalAppIds: ["herdr-app", '

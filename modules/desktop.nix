@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 let
   zoomPython = pkgs.python3.withPackages (ps: [ ps.python-xlib ]);
   lockScreen = import ../home/lock-screen.nix { inherit pkgs; };
@@ -28,8 +28,6 @@ in
 
   programs.niri.enable = true;
 
-  # Dux: the shell (bar, launcher, notifications, lock screen), its file
-  # manager, and its login screen.
   programs.dux-shell.enable = true;
   programs.dux-shell.plugins.niriWindows.src = pkgs.fetchFromGitHub {
     owner = "rochacbruno";
@@ -42,6 +40,15 @@ in
     enable = true;
     systemd.enable = true;
   };
+  xdg.mime.defaultApplications."inode/directory" = "dev.duxlabs.files.desktop";
+  programs.dux-search = {
+    enable = true;
+    systemd.target = "dms.service";
+  };
+  systemd.user.services.dsearch.serviceConfig.ExecStart = [
+    ""
+    "${config.programs.dux-search.package}/bin/dsearch serve --config ${../home/dsearch.toml}"
+  ];
   services.displayManager.dux-greeter = {
     enable = true;
     compositor.name = "niri";

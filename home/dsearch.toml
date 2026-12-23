@@ -1,0 +1,10 @@
+text_extensions = []
+index_xattr_tags = false
+worker_count = 2
+
+[[index_paths]]
+path = "~"
+max_depth = 6
+exclude_hidden = true
+merge_default_exclude_dirs = true
+extract_exif = false
