@@ -35,6 +35,10 @@ in
     vm = (import ../../tests/trackpoint-scroll.nix).drvPath;
     runner = fileHash ../../tests/test-trackpoint-scroll.sh;
   };
+  incus-localhost = {
+    vm = (import ../../tests/incus-localhost.nix).drvPath;
+    runner = fileHash ../../tests/test-incus-localhost.sh;
+  };
   host-ssh = {
     vm = (import ../../tests/host-ssh.nix).drvPath;
     runner = fileHash ../../tests/test-host-ssh.sh;

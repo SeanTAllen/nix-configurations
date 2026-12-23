@@ -1,5 +1,5 @@
 {
-  imports = [ ./incus-browser.nix ];
+  imports = [ ./incus-browser.nix ./incus-localhost.nix ];
 
   virtualisation.incus.enable = true;
   # The NixOS Incus module refuses to run on iptables.

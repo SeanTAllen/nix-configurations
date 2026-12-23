@@ -71,4 +71,18 @@ incus profile add antithesis-dolly antithesis-browser
 
 Install the helper in the existing containers using the [wsl-environments instructions](https://github.com/SeanTAllen/wsl-environments/blob/main/incus/README.md).
 
-Open a fresh fish shell as `sean` in each container and run `$BROWSER https://example.org`. Check that the page opens in the corresponding Brave profile on Dolly. If a CLI listens for a sign-in callback on the container’s localhost, that listener is reachable only inside the container. Brave resolves `localhost` on Dolly.
+Open a fresh fish shell as `sean` in each container and run `$BROWSER https://example.org`. Check that the page opens in the corresponding Brave profile on Dolly.
+
+## Reach a container on localhost
+
+Start a server as `sean` in `pony-dolly` or `antithesis-dolly`. On Dolly, connect to `localhost` on the same port. For example, run `python -m http.server 8000 --bind 127.0.0.1` in the container and open `http://localhost:8000` on Dolly. CLI sign-in callbacks work the same way. Allow a few seconds after a container starts.
+
+`incus-localhost.service` checks both containers about three times a second. It forwards TCP ports 1024 and above that UID 1000 opens on `127.0.0.1`, `::1`, `0.0.0.0` or `::`. The same TCP port and address limits apply to ports that Docker publishes with its default `docker-proxy` in the guest’s `docker.service`. If any TCP listener on the port belongs to another user or an unrelated root process, the service skips that port in that container.
+
+For example, `docker run -p 127.0.0.1:8000:80 nginx` makes the web server available on Dolly at `http://localhost:8000`. Docker still controls which interfaces it exposes inside the guest. The service cannot discover ports published only through network rules when you disable Docker’s userland proxy.
+
+Dolly listens only on `127.0.0.1` and `::1`. Any local process can connect. Treat both containers as trusted. The UID check selects ports and cannot authenticate a server that replaces a listener.
+
+An existing host listener on either address keeps the port. Otherwise the first container to claim the port keeps it while its listener stays open and the port remains eligible. If both containers request an unclaimed port in the same scan, `pony-dolly` gets it. If separate IPv4 and IPv6 servers in one container request the same port, the first eligible listener keeps it until it closes or the port becomes ineligible. IPv4 wins a simultaneous claim. Brave profiles share this port space. Use different ports or finish one sign-in before starting another. Check `journalctl -u incus-localhost` on Dolly for conflicts.
+
+The service forwards up to 64 ports and 64 connections at a time. When a listener closes, existing connections can finish. After one side finishes sending, the other has 60 seconds to reply.
