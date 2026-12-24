@@ -1,4 +1,11 @@
 { lib, pkgs, ... }:
+let
+  disableCustomWallpaperBlur = file: ''
+    chmod u+w ${builtins.dirOf file}
+    substituteInPlace ${file} \
+      --replace-fail 'blurEnabled: true' 'blurEnabled: !root.hasCustomWallpaper'
+  '';
+in
 {
   imports = [
     ./trackpoint-scroll
@@ -36,7 +43,13 @@
       substituteInPlace ../quickshell/Services/ClipboardService.qml \
         --replace-fail 'readonly property var terminalAppIds: [' \
                        'readonly property var terminalAppIds: ["herdr-app", '
-    '';
+    '' + disableCustomWallpaperBlur
+      "../quickshell/Modules/Lock/LockScreenBackground.qml";
+  });
+
+  services.displayManager.dux-greeter.package = pkgs.dux-greeter.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + disableCustomWallpaperBlur
+      "quickshell/Modules/Greetd/GreeterContent.qml";
   });
 
   users.users.sean = {

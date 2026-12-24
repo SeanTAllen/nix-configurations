@@ -83,8 +83,8 @@ in
     dankLauncherV2IncludeFoldersInAll = false;
   };
   xdg.configFile."dsearch/config.toml".source = ./dsearch.toml;
-  xdg.configFile."dms/config.d/lock-screen.json" = duxSettings
-    (import ./lock-screen.nix { inherit pkgs; });
+  xdg.configFile."dms/config.d/lock-screen.json" =
+    duxSettings (import ./lock-screen.nix);
   xdg.configFile."dms/config.d/notifications.json" = duxSettings {
     notificationRules = [
       {

@@ -1,10 +1,6 @@
-{ pkgs }:
 {
-  lockScreenWallpaperPath = pkgs.writeText "dolly-login.svg" ''
-    <svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">
-      <rect width="1" height="1" fill="#001217"/>
-    </svg>
-  '';
+  lockScreenWallpaperPath = ./dolly-lock.jpg;
+  lockScreenWallpaperFillMode = "Fill";
   lockScreenWidgetInstances = [
     {
       id = "lock_auth";

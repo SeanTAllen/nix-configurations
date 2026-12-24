@@ -1,11 +1,11 @@
 { config, pkgs, ... }:
 let
   zoomPython = pkgs.python3.withPackages (ps: [ ps.python-xlib ]);
-  lockScreen = import ../home/lock-screen.nix { inherit pkgs; };
+  lockScreen = import ../home/lock-screen.nix;
   greeterConfig = pkgs.writeTextDir "settings.json" (builtins.toJSON {
     currentThemeName = "blue";
     greeterEnableFprint = true;
-    inherit (lockScreen) lockScreenWallpaperPath;
+    inherit (lockScreen) lockScreenWallpaperPath lockScreenWallpaperFillMode;
     greeterWidgetInstances = lockScreen.lockScreenWidgetInstances;
   });
 in

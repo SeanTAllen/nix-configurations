@@ -1,0 +1,30 @@
+name: Dolly lock and login screens
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/dolly-lock.yml'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'hosts/dolly/**'
+      - 'home/dolly-lock.jpg'
+      - 'home/lock-screen.nix'
+      - 'home/sean.nix'
+      - 'modules/desktop.nix'
+      - 'modules/workstation.nix'
+      - 'modules/dux-*.patch'
+      - 'tests/dolly-lock.nix'
+
+permissions:
+  contents: read
+
+jobs:
+  wallpaper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - run: nix build --no-link --impure -f tests/dolly-lock.nix
