@@ -946,7 +946,7 @@ else:
         self.assertFalse(cli.is_symlink())
         self.assertEqual(fetch.read_text(), "fetched\n")
 
-        shutil.copyfile(shutil.which("true"), cli)
+        shutil.copyfile(shutil.which("bash"), cli)
         cli.chmod(0o111)
         self.assertNotIn("changed", run())
         self.assertFalse(cli.is_symlink())
