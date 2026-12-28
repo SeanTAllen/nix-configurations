@@ -15,6 +15,7 @@ SCHEDULE = {
     "cloudsmith-uploader": "20:15",
     "corral": "20:15",
     "ponyup": "20:15",
+    "release-notes-reminder-bot-action": "20:15",
 }
 
 
