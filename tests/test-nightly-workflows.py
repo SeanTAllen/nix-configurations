@@ -11,6 +11,7 @@ SYSTEM = Path(sys.argv.pop(1))
 UNITS = SYSTEM / "etc/systemd/system"
 SCHEDULE = {
     "ponyc": "20:00",
+    "changelog-bot-action": "20:15",
     "changelog-tool": "20:15",
     "cloudsmith-uploader": "20:15",
     "corral": "20:15",
