@@ -15,6 +15,7 @@ SCHEDULE = {
     "changelog-tool": "20:15",
     "cloudsmith-uploader": "20:15",
     "corral": "20:15",
+    "github-labeler": "20:15",
     "ponyup": "20:15",
     "release-notes-bot-action": "20:15",
     "release-notes-reminder-bot-action": "20:15",

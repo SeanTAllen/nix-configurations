@@ -23,7 +23,7 @@ An agent session can [enroll its own Zulip bot](hosts/pony-services/zulip/README
 
 ## Nightly workflows
 
-On `pony-services`, systemd timers dispatch the `nightlies.yml` GitHub Actions workflow on `main` in eight Pony repositories. `ponyc` is scheduled for 8:00 p.m. New York time. `corral`, `ponyup`, `changelog-bot-action`, `changelog-tool`, `cloudsmith-uploader`, `release-notes-bot-action`, and `release-notes-reminder-bot-action` are scheduled for 8:15 p.m.
+On `pony-services`, systemd timers dispatch the `nightlies.yml` GitHub Actions workflow on `main` in nine Pony repositories. `ponyc` is scheduled for 8:00 p.m. New York time. `corral`, `ponyup`, `changelog-bot-action`, `changelog-tool`, `cloudsmith-uploader`, `github-labeler`, `release-notes-bot-action`, and `release-notes-reminder-bot-action` are scheduled for 8:15 p.m.
 
 If the host is off at the scheduled time, it skips that dispatch. If it is suspended, the timer can fire when the host resumes. If a dispatch fails, the timer makes its next attempt the following evening.
 
