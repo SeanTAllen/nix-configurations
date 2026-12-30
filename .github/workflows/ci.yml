@@ -20,7 +20,7 @@ env:
 jobs:
   check:
     name: Configuration and tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     outputs:
       integration: ${{ steps.select.outputs.integration }}
@@ -144,7 +144,7 @@ jobs:
       matrix:
         test: ${{ fromJSON(needs.check.outputs.integration) }}
     name: ${{ matrix.test }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
