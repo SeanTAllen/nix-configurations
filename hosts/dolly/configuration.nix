@@ -26,6 +26,7 @@ in
   # A new pad needs its own start even if the previous check is still running.
   services.udev.extraRules = ''
     ACTION=="add", SUBSYSTEM=="hidraw", KERNELS=="0018:2C2F:002D.*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="dolly-touchpad-click@.service"
+    SUBSYSTEM=="input", KERNEL=="event*", KERNELS=="0018:056A:53DD.*", ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBINPUT_IGNORE_DEVICE}="1"
   '';
   systemd.services."dolly-touchpad-click@" = clickService;
   systemd.services.dolly-touchpad-click = clickService // {
