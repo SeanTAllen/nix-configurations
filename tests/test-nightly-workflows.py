@@ -19,6 +19,7 @@ SCHEDULE = {
     "ponyup": "20:15",
     "release-notes-bot-action": "20:15",
     "release-notes-reminder-bot-action": "20:15",
+    "repository-dispatch": "20:15",
 }
 
 

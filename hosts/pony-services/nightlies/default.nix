@@ -10,6 +10,7 @@ let
     ponyup = "20:15";
     release-notes-bot-action = "20:15";
     release-notes-reminder-bot-action = "20:15";
+    repository-dispatch = "20:15";
   };
   dispatch = pkgs.writeShellScript "dispatch-pony-nightly" (builtins.readFile ./dispatch.sh);
 in
